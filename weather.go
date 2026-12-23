@@ -398,6 +398,7 @@ func rainETA(data map[string]any, currentTime string) any {
 	times, _ := hourly["time"].([]any)
 	precips, _ := hourly["precipitation"].([]any)
 	probs, _ := hourly["precipitation_probability"].([]any)
+	codes, _ := hourly["weather_code"].([]any)
 	for i, tv := range times {
 		ts := str(tv)
 		if len(ts) < 16 {
@@ -424,17 +425,42 @@ func rainETA(data map[string]any, currentTime string) any {
 				"minutes":     int(d.Minutes()),
 				"amount":      amount,
 				"probability": prob,
+				"label":       rainLabel(i, codes, amount),
 			}
 		}
 	}
 	return nil
 }
 
+// rainLabel names the expected precipitation type so the ETA hint states what
+// kind of rain/snow is coming, not just "下雨".
+func rainLabel(i int, codes []any, amount float64) string {
+	if i < len(codes) {
+		code := int(num(codes[i]))
+		if text, ok := wmoText[code]; ok {
+			// Only precipitation codes carry a meaningful type label.
+			if code >= 51 && code <= 99 {
+				return text
+			}
+		}
+	}
+	switch {
+	case amount >= 7.5:
+		return "大雨"
+	case amount >= 2.5:
+		return "中雨"
+	case amount >= 0.5:
+		return "小雨"
+	default:
+		return "毛毛雨"
+	}
+}
+
 func refreshWeather(loc Location, previous map[string]any) (map[string]any, error) {
 	u := fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%v&longitude=%v"+
 		"&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,snowfall,"+
 		"weather_code,wind_speed_10m,wind_direction_10m,is_day,cloud_cover"+
-		"&hourly=precipitation_probability,precipitation&forecast_days=2&timezone=auto", loc.Lat, loc.Lon)
+		"&hourly=precipitation_probability,precipitation,weather_code&forecast_days=2&timezone=auto", loc.Lat, loc.Lon)
 	var data map[string]any
 	if err := fetchJSON(u, &data); err != nil {
 		base := map[string]any{"effect": "clear", "intensity": 0, "effectLabel": "无效果", "weatherText": "天气获取失败"}

@@ -12,7 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-const refreshInterval = 10 * time.Minute
+const refreshInterval = 5 * time.Minute
 
 type Core struct {
 	mu                sync.Mutex
@@ -104,14 +104,19 @@ func (c *Core) applyDesktopOnly() {
 			c.cfg.set(map[string]any{"desktopOnly": false})
 			c.emit("config:updated", toMap(c.cfg.get()))
 			c.updateTray()
+			refreshDesktop()
 			return
 		}
 		c.embeddedInDesktop = true
+		// Wake the wallpaper layer after the layer switch, so live wallpapers
+		// keep animating without the user having to click the desktop.
+		refreshDesktop()
 	} else if !want && c.embeddedInDesktop {
 		_ = detachFromDesktop(c.overlay.NativeWindow())
 		c.embeddedInDesktop = false
 		c.overlay.SetBounds(c.overlayBounds())
 		c.overlay.SetAlwaysOnTop(true)
+		refreshDesktop()
 	} else if !want {
 		c.overlay.SetAlwaysOnTop(true)
 	}

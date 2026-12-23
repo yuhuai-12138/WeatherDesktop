@@ -201,11 +201,13 @@
     let etaText = '';
     if (w.rainETA && typeof w.rainETA.minutes === 'number') {
       const m = w.rainETA.minutes;
-      if (m <= 0) etaText = '正在降雨 · ';
-      else if (m < 60) etaText = `预计 ${m} 分钟后下雨 · `;
+      const kind = w.rainETA.label || '雨';
+      const what = `下${kind}`;
+      if (m <= 0) etaText = ` · 正在${what}`;
+      else if (m < 60) etaText = ` · 预计 ${m} 分钟后${what}`;
       else {
         const h = Math.floor(m / 60), rest = m % 60;
-        etaText = rest >= 30 ? `预计 ${h} 小时半后下雨 · ` : `预计 ${h} 小时后下雨 · `;
+        etaText = rest >= 30 ? ` · 预计 ${h} 小时半后${what}` : ` · 预计 ${h} 小时后${what}`;
       }
     }
     $('rain-eta').textContent = etaText;

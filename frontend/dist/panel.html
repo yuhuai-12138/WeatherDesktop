@@ -34,7 +34,8 @@
               <svg class="pin" viewBox="0 0 24 24"><path d="M12 21s7-6.3 7-11a7 7 0 1 0-14 0c0 4.7 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
               <span id="city">正在定位…</span>
             </div>
-            <div class="weather-line"><span id="weather-text">获取天气中</span><span class="sep">·</span><span id="rain-eta" class="rain-eta"></span><span id="update-time">--:-- 更新</span></div>
+            <div class="weather-line"><span id="weather-text">获取天气中</span><span id="rain-eta" class="rain-eta"></span></div>
+            <div class="update-line" id="update-time">--:-- 更新</div>
           </div>
           <div class="weather-icon" id="weather-icon"></div>
         </div>
@@ -153,7 +154,7 @@
       </section>
 
       <footer class="footer">
-        <span id="status">每 10 分钟自动同步天气</span>
+        <span id="status">每 5 分钟自动同步天气</span>
         <button id="btn-quit" class="text-btn">退出程序</button>
       </footer>
     </div>

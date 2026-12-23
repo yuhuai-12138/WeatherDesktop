@@ -16,10 +16,68 @@ var (
 	procFindWindowExW = user32DLL.NewProc("FindWindowExW")
 	procEnumWindows   = user32DLL.NewProc("EnumWindows")
 	procSendMessageW  = user32DLL.NewProc("SendMessageW")
-	procSetParent     = user32DLL.NewProc("SetParent")
+	procSetParent        = user32DLL.NewProc("SetParent")
 	procGetSystemMetrics = user32DLL.NewProc("GetSystemMetrics")
-	procIsWindow      = user32DLL.NewProc("IsWindow")
+	procIsWindow         = user32DLL.NewProc("IsWindow")
+	procIsWindowVisible  = user32DLL.NewProc("IsWindowVisible")
+	procGetWindowRect    = user32DLL.NewProc("GetWindowRect")
+	procGetDesktopWindow  = user32DLL.NewProc("GetDesktopWindow")
+	procRedrawWindow     = user32DLL.NewProc("RedrawWindow")
+	procPostMessageW     = user32DLL.NewProc("PostMessageW")
 )
+
+const (
+	rdwInvalidate  = 0x0001
+	rdwAllChildren = 0x0080
+	rdwUpdateNow   = 0x0100
+	wmActivate     = 0x0006
+	waActive       = 1
+	// 0x052C asks Explorer to spawn a fresh WorkerW. Sending it rebuilds the
+	// desktop layer and makes live wallpaper engines (Wallpaper Engine etc.)
+	// pause until the user clicks the desktop, so it is only a last resort.
+	wmSpawnWorkerW = 0x052C
+)
+
+type winRect struct {
+	left, top, right, bottom int32
+}
+
+func getWindowRect(hwnd windows.HWND, r *winRect) bool {
+	ret, _, _ := procGetWindowRect.Call(uintptr(hwnd), uintptr(unsafe.Pointer(r)))
+	return ret != 0
+}
+
+func isWindowVisible(hwnd windows.HWND) bool {
+	r, _, _ := procIsWindowVisible.Call(uintptr(hwnd))
+	return r != 0
+}
+
+func getDesktopWindow() windows.HWND {
+	r, _, _ := procGetDesktopWindow.Call()
+	return windows.HWND(r)
+}
+
+func postMessage(hwnd windows.HWND, msg uint32, wParam, lParam uintptr) {
+	_, _, _ = procPostMessageW.Call(uintptr(hwnd), uintptr(msg), wParam, lParam)
+}
+
+// refreshDesktop wakes up live wallpapers after our window changes desktop
+// layer. It does what clicking the desktop does, but without moving the cursor
+// or stealing the user's click.
+func refreshDesktop() {
+	procRedrawWindow.Call(
+		uintptr(getDesktopWindow()), 0, 0,
+		rdwInvalidate|rdwAllChildren|rdwUpdateNow)
+	progman := findWindow("Progman", "")
+	if progman == 0 {
+		return
+	}
+	defView := findWindowEx(progman, 0, "SHELLDLL_DefView", "")
+	if defView != 0 {
+		// Tell the shell (and wallpaper engines watching it) the desktop is active.
+		postMessage(defView, wmActivate, waActive, 0)
+	}
+}
 
 // isWindow reports whether the native HWND still exists. Explorer restarts,
 // display changes, a power loss or a crashed WebView2 renderer can destroy the
@@ -89,19 +147,49 @@ var enumWindowsCallback = syscall.NewCallback(func(hwnd uintptr, lparam uintptr)
 
 var foundWorkerW windows.HWND
 
+// desktopWorkerW returns the full-screen WorkerW hosted by Progman. Live
+// wallpaper engines render into exactly this layer, so reusing it keeps the
+// desktop hierarchy untouched when we embed our overlay.
+func desktopWorkerW(progman windows.HWND) windows.HWND {
+	sw, sh := primaryScreenSize()
+	minW, minH := sw*8/10, sh*8/10
+	child := windows.HWND(0)
+	for {
+		child = findWindowEx(progman, child, "WorkerW", "")
+		if child == 0 {
+			return 0
+		}
+		var r winRect
+		if isWindowVisible(child) && getWindowRect(child, &r) &&
+			int(r.right-r.left) >= minW && int(r.bottom-r.top) >= minH {
+			return child
+		}
+	}
+}
+
 func getWorkerW() windows.HWND {
 	progman := findWindow("Progman", "")
 	if progman == 0 {
 		return 0
 	}
-	// Ask Explorer to spawn the WorkerW host window.
-	sendMessage(progman, 0x052C, 0, 0)
+	// 1) Prefer the wallpaper layer that already exists. Never rebuild it.
+	if w := desktopWorkerW(progman); w != 0 {
+		return w
+	}
+	// 2) Classic top-level WorkerW next to a SHELLDLL_DefView host.
 	foundWorkerW = 0
 	procEnumWindows.Call(enumWindowsCallback, 0)
 	if foundWorkerW != 0 {
 		return foundWorkerW
 	}
-	return progman
+	// 3) Last resort: ask Explorer to spawn the host, then look again.
+	sendMessage(progman, wmSpawnWorkerW, 0, 0)
+	if w := desktopWorkerW(progman); w != 0 {
+		return w
+	}
+	foundWorkerW = 0
+	procEnumWindows.Call(enumWindowsCallback, 0)
+	return foundWorkerW
 }
 
 func attachToDesktop(hwnd unsafe.Pointer) error {
