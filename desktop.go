@@ -52,6 +52,15 @@ func isWindowVisible(hwnd windows.HWND) bool {
 	return r != 0
 }
 
+// windowVisible reports whether an existing native window is actually shown.
+// A startup race can leave the overlay alive but hidden while the process runs.
+func windowVisible(hwnd unsafe.Pointer) bool {
+	if hwnd == nil {
+		return false
+	}
+	return isWindowVisible(windows.HWND(hwnd))
+}
+
 func getDesktopWindow() windows.HWND {
 	r, _, _ := procGetDesktopWindow.Call()
 	return windows.HWND(r)

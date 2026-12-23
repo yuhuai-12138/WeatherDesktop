@@ -265,24 +265,41 @@ func (c *Core) startWatchdog() {
 		ticker := time.NewTicker(watchdogInterval)
 		defer ticker.Stop()
 		failures := 0
+		hidden := 0
 		for range ticker.C {
 			c.healPanelIfNeeded()
-			if c.overlay == nil || isWindow(c.overlay.NativeWindow()) {
-				failures = 0
+			if c.overlay == nil {
 				continue
 			}
-			log.Printf("[watchdog] overlay window lost, recreating")
-			if c.healOverlay() {
-				log.Printf("[watchdog] overlay restored")
-				failures = 0
+			if !isWindow(c.overlay.NativeWindow()) {
+				log.Printf("[watchdog] overlay window lost, recreating")
+				if c.healOverlay() {
+					log.Printf("[watchdog] overlay restored")
+					failures = 0
+					hidden = 0
+					continue
+				}
+				failures++
+				if failures >= 2 {
+					log.Printf("[watchdog] recreation failed, restarting app")
+					c.restartApp()
+					return
+				}
 				continue
 			}
-			failures++
-			if failures >= 2 {
-				log.Printf("[watchdog] recreation failed, restarting app")
-				c.restartApp()
-				return
+			if !windowVisible(c.overlay.NativeWindow()) {
+				hidden++
+				log.Printf("[watchdog] overlay window hidden, showing")
+				c.overlay.Show()
+				if hidden >= 3 {
+					// Show() on a stale impl cannot bring it back; rebuild once.
+					c.healOverlay()
+					hidden = 0
+				}
+				continue
 			}
+			failures = 0
+			hidden = 0
 		}
 	}()
 }

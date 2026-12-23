@@ -160,6 +160,12 @@ func main() {
 		}
 		core.applyDesktopOnly()
 		core.doRefreshWeather()
+		// A WebView2 impl may not be ready at 400ms; a second Show() avoids the
+		// startup race where the overlay exists but stays hidden.
+		go func() {
+			time.Sleep(900 * time.Millisecond)
+			core.overlay.Show()
+		}()
 	}()
 
 	if err := app.Run(); err != nil {
