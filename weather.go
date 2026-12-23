@@ -164,8 +164,8 @@ type ipFix struct {
 	country      string
 }
 
-// 实测国内移动网络出口常被 ip-api.com 归到北京骨干节点（39.9/116.4），
-// 而 ipwho.is 能解析到真实地级市，因此作为首选定位源。
+// ipwho.is 实测国内移动网络出口能解析到真实地级市，作为首选定位源；
+// 回退源也必须走 HTTPS（见 locateFreeIPAPI）。
 func locateIPWhoIs() (ipFix, error) {
 	var d map[string]any
 	if err := fetchJSON("https://ipwho.is/", &d); err != nil {
@@ -185,19 +185,25 @@ func locateIPWhoIs() (ipFix, error) {
 	return fix, nil
 }
 
-func locateIPAPI() (ipFix, error) {
+// locateFreeIPAPI 是 HTTPS 回退定位源。ip-api.com 免费版不支持 HTTPS（明文
+// 请求会把用户出口 IP 暴露给中间人，返回的坐标也可被篡改），因此不再使用。
+func locateFreeIPAPI() (ipFix, error) {
 	var d map[string]any
-	if err := fetchJSON("http://ip-api.com/json/?lang=zh-CN", &d); err != nil {
+	if err := fetchJSON("https://freeipapi.com/api/json", &d); err != nil {
 		return ipFix{}, err
 	}
-	if str(d["status"]) != "success" {
-		return ipFix{}, errors.New(str(d["message"]))
+	fix := ipFix{
+		lat: num(d["latitude"]), lon: num(d["longitude"]),
+		region: str(d["regionName"]), city: str(d["cityName"]),
+		country: str(d["countryName"]),
 	}
-	return ipFix{
-		lat: num(d["lat"]), lon: num(d["lon"]),
-		region: str(d["regionName"]), city: str(d["city"]),
-		country: str(d["country"]),
-	}, nil
+	if fix.country == "China" || str(d["countryCode"]) == "CN" {
+		fix.country = "中国"
+	}
+	if fix.lat == 0 && fix.lon == 0 {
+		return ipFix{}, errors.New("freeipapi.com 未返回坐标")
+	}
+	return fix, nil
 }
 
 // reverseDistrict 用原始 IP 坐标逆地理编码到「区 / 县」一级。
@@ -236,7 +242,7 @@ func reverseDistrict(lat, lon float64) string {
 func autoLocate() (Location, error) {
 	var fix ipFix
 	var errs []string
-	for _, probe := range []func() (ipFix, error){locateIPWhoIs, locateIPAPI} {
+	for _, probe := range []func() (ipFix, error){locateIPWhoIs, locateFreeIPAPI} {
 		f, err := probe()
 		if err != nil {
 			errs = append(errs, err.Error())
