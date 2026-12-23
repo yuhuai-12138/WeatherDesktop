@@ -19,10 +19,10 @@
     light:          { rain: 0.068, snow: 0,    flake: 0,    fog: 0.16, bead: 0.06,  storm: false },
     moderate:       { rain: 0.64,  snow: 0,    flake: 0,    fog: 0.22, bead: 0.55,  storm: false },
     heavy:          { rain: 1.70, snow: 0,    flake: 0,    fog: 0.44, bead: 1.445, storm: false },
-    'snow-light':   { rain: 0,     snow: 0.62, flake: 0.42, fog: 0.12, bead: 0.04,  storm: false },
-    'snow-moderate':{ rain: 0,     snow: 0.95, flake: 0.68, fog: 0.18, bead: 0.06,  storm: false },
+    'snow-light':   { rain: 0,     snow: 0.56, flake: 0.34, fog: 0.11, bead: 0.04,  storm: false },
+    'snow-moderate':{ rain: 0,     snow: 0.95, flake: 0.54, fog: 0.18, bead: 0.06,  storm: false },
     'snow-heavy':   { rain: 0,     snow: 1.60, flake: 1.00, fog: 0.26, bead: 0.10,  storm: false },
-    snow:           { rain: 0,     snow: 0.95, flake: 0.68, fog: 0.18, bead: 0.06,  storm: false }, // 兼容旧配置的「落雪」
+    snow:           { rain: 0,     snow: 0.95, flake: 0.54, fog: 0.18, bead: 0.06,  storm: false }, // 兼容旧配置的「落雪」
     storm:          { rain: 1.70, snow: 0,    flake: 0,    fog: 0.48, bead: 1.53,  storm: true  }
   };
 
@@ -164,7 +164,7 @@
     };
   }
 
-  // 雪花按等级缩放：小雪细碎、中雪中等、大雪保留原尺寸
+  // 雪花按等级缩放：大雪为基准尺寸，小雪/中雪按同一比例缩小
   function spawnFlake(randomY) {
     const depth = 0.25 + Math.random() * 0.75;
     const s = Math.max(0.2, flakeScale);
@@ -334,7 +334,7 @@
         ctx.restore();
       } else {
         // 小雪用实心细点，中雪/大雪用柔和光斑
-        const sprite = flakeScale < 0.75 ? dotSprite : glowSprite;
+        const sprite = flakeScale < 0.5 ? dotSprite : glowSprite;
         ctx.drawImage(sprite, f.x - size / 2, f.y - size / 2, size, size);
       }
     }

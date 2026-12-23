@@ -24,14 +24,16 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   backdrop-filter: blur(28px) saturate(140%);
   display: flex; flex-direction: column; overflow: hidden;
 }
-.drag { -webkit-app-region: drag; }
-.no-drag, button, input, label { -webkit-app-region: no-drag; }
+/* Wails v3 frameless 拖拽：按住顶栏空白区域即可移动窗口，交互控件不触发 */
+.drag { --wails-draggable: drag; }
+.no-drag, button, input, label, .scroll { --wails-draggable: no-drag; }
 
 .topbar {
   height: 52px; flex: 0 0 52px;
   padding: 0 14px 0 18px;
   display: flex; align-items: center; justify-content: space-between;
   border-bottom: 1px solid var(--line);
+  cursor: move;
 }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; letter-spacing: .3px; }
 .brand-dot {
