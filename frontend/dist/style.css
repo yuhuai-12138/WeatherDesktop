@@ -76,6 +76,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .hero.eff-snow-heavy { background: linear-gradient(140deg, rgba(122,178,228,0.40), rgba(56,96,148,0.26)); }
 .hero.eff-heavy, .hero.eff-storm { background: linear-gradient(140deg, rgba(62,92,148,0.36), rgba(32,48,82,0.28)); }
 .hero.eff-clear { background: linear-gradient(140deg, rgba(220,168,92,0.28), rgba(72,118,168,0.20)); }
+.hero.eff-cloudy { background: linear-gradient(140deg, rgba(180,160,132,0.28), rgba(86,112,146,0.22)); }
 .hero.eff-fog { background: linear-gradient(140deg, rgba(150,172,190,0.28), rgba(80,102,125,0.20)); }
 
 .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
@@ -83,6 +84,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .pin { width: 15px; height: 15px; color: var(--accent); }
 .weather-line { margin-top: 5px; font-size: 11.5px; color: #b6cbe2; }
 .sep { margin: 0 5px; opacity: .5; }
+.rain-eta { color: #ffd79a; }
+.rain-eta:empty { display: none; }
 .weather-icon { width: 58px; height: 58px; color: #cfe9ff; filter: drop-shadow(0 4px 14px rgba(110,190,255,.3)); }
 .weather-icon svg { width: 100%; height: 100%; stroke-width: 1.5; }
 
@@ -142,6 +145,22 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   background: linear-gradient(135deg, rgba(98,185,255,0.34), rgba(80,140,225,0.24));
   border-color: rgba(140,210,255,0.55); color: #fff;
   box-shadow: 0 0 16px rgba(90,175,255,0.18), inset 0 1px 0 rgba(255,255,255,0.18);
+}
+
+/* 丁达尔效应：光源角落选择 */
+.corner-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.corner-label { flex: 0 0 60px; font-size: 10.5px; color: var(--muted); }
+.corner-btns { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.corner-btn {
+  height: 30px; border-radius: 9px; cursor: pointer; font-family: inherit;
+  border: 1px solid rgba(255,255,255,0.09);
+  background: var(--card); color: #c4d8ee; font-size: 11.5px; transition: .18s;
+}
+.corner-btn:hover { background: rgba(255,255,255,0.11); color: #fff; }
+.corner-btn.active {
+  background: linear-gradient(135deg, rgba(255,206,128,0.30), rgba(232,160,88,0.20));
+  border-color: rgba(255,205,130,0.55); color: #fff;
+  box-shadow: 0 0 14px rgba(255,190,110,0.16), inset 0 1px 0 rgba(255,255,255,0.16);
 }
 
 .search-wrap {

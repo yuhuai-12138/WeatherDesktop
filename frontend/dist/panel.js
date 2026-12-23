@@ -5,7 +5,7 @@
   let toastTimer = null, searchTimer = null;
 
   const MODE_LABEL = {
-    auto: '自动跟随天气', clear: '晴朗', fog: '雾气',
+    auto: '自动跟随天气', clear: '晴朗', cloudy: '多云', fog: '雾气',
     light: '小雨', moderate: '中雨', heavy: '大雨', storm: '雷雨',
     'snow-light': '小雪', 'snow-moderate': '中雪', 'snow-heavy': '大雪',
     snow: '中雪'
@@ -15,6 +15,9 @@
     const cloud = `<path d="M17 40a10 10 0 0 1 1-19.9 13 13 0 0 1 24.6 3.2A9 9 0 0 1 47 40H17z"/>`;
     const sun = `<circle cx="32" cy="30" r="10"/><path d="M32 8v6M32 46v6M10 30h6M48 30h6M16 14l4 4M44 44l4 4M48 14l-4 4M20 44l-4 4"/>`;
     if (effect === 'clear') return `<svg viewBox="0 0 64 64">${isDay ? sun : `<path d="M41 14a16 16 0 1 0 9 29 13 13 0 0 1-9-29z"/>`}</svg>`;
+    if (effect === 'cloudy') return `<svg viewBox="0 0 64 64">${isDay
+      ? `<circle cx="24" cy="23" r="9"/><path d="M24 7v5M11 23h5M7 12l3.5 3.5M41 12l-3.5 3.5"/>`
+      : `<path d="M33 9a13 13 0 1 0 7 24 11 11 0 0 1-7-24z"/>`}${cloud}</svg>`;
     if (effect === 'fog') return `<svg viewBox="0 0 64 64">${cloud}<path d="M14 47h36M20 53h28M28 59h20"/></svg>`;
     if (effect.startsWith('snow')) {
       const lv = effect === 'snow-light' ? 1 : (effect === 'snow-heavy' ? 3 : 2);
@@ -164,7 +167,7 @@
       if (!this.active || !this.ctx) return;
       const eff = currentEffect();
       const t = this.ctx.currentTime;
-      this.rain = { clear: 0, fog: 0, 'snow-light': 0, 'snow-moderate': 0, 'snow-heavy': 0, snow: 0,
+      this.rain = { clear: 0, cloudy: 0, fog: 0, 'snow-light': 0, 'snow-moderate': 0, 'snow-heavy': 0, snow: 0,
         light: 0.22, moderate: 0.5, heavy: 0.85, storm: 1 }[eff] || 0;
       this.storm = eff === 'storm';
       const k = config.opacity || 1;
@@ -194,6 +197,18 @@
     $('weather-text').textContent = w.weatherText || '—';
     const t = w.time ? w.time.slice(11, 16) : '';
     $('update-time').textContent = `${t || '--:--'} 更新`;
+    // 未来 24 小时内首场降雨的预计时间；没有预测则整段留空（:empty 自动隐藏）
+    let etaText = '';
+    if (w.rainETA && typeof w.rainETA.minutes === 'number') {
+      const m = w.rainETA.minutes;
+      if (m <= 0) etaText = '正在降雨 · ';
+      else if (m < 60) etaText = `预计 ${m} 分钟后下雨 · `;
+      else {
+        const h = Math.floor(m / 60), rest = m % 60;
+        etaText = rest >= 30 ? `预计 ${h} 小时半后下雨 · ` : `预计 ${h} 小时后下雨 · `;
+      }
+    }
+    $('rain-eta').textContent = etaText;
     $('temp').textContent = w.temperature != null ? Math.round(w.temperature) : '--';
     $('feels').textContent = w.apparentTemperature != null ? `体感 ${Math.round(w.apparentTemperature)}°C` : '';
     $('humidity').textContent = w.humidity != null ? `${Math.round(w.humidity)}%` : '--';
@@ -222,9 +237,11 @@
     $('val-opacity').textContent = Math.round(config.opacity * 100) + '%';
     $('val-panel-opacity').textContent = Math.round((config.panelOpacity || 1) * 100) + '%';
     applyPanelOpacity(config.panelOpacity);
-    ['sound', 'allDisplays', 'desktopOnly', 'autoStart'].forEach(k => {
+    ['sound', 'allDisplays', 'desktopOnly', 'autoStart', 'tyndall'].forEach(k => {
       $(k).checked = !!config[k];
     });
+    document.querySelectorAll('.corner-btn').forEach(b =>
+      b.classList.toggle('active', b.dataset.corner === (config.tyndallCorner || 'left')));
     ambience.set(!!config.sound);
     renderWeather();
   }
@@ -253,13 +270,18 @@
       });
     });
 
-    ['sound', 'allDisplays', 'desktopOnly', 'autoStart'].forEach(k => {
+    ['sound', 'allDisplays', 'desktopOnly', 'autoStart', 'tyndall'].forEach(k => {
       $(k).addEventListener('change', e => {
-        const msg = k === 'desktopOnly'
-          ? (e.target.checked ? '正在嵌入桌面层…' : '已恢复悬浮穿透模式')
-          : (k === 'sound' ? (e.target.checked ? '环境音效已开启' : '环境音效已关闭') : null);
+        let msg = null;
+        if (k === 'desktopOnly') msg = e.target.checked ? '正在嵌入桌面层…' : '已恢复悬浮穿透模式';
+        else if (k === 'sound') msg = e.target.checked ? '环境音效已开启' : '环境音效已关闭';
+        else if (k === 'tyndall') msg = e.target.checked ? '丁达尔效应已开启' : '丁达尔效应已关闭（多云效果同时关闭）';
         update({ [k]: !!e.target.checked }, msg);
       });
+    });
+
+    document.querySelectorAll('.corner-btn').forEach(btn => {
+      btn.addEventListener('click', () => update({ tyndallCorner: btn.dataset.corner }));
     });
 
     $('btn-hide').addEventListener('click', () => window.wd.hidePanel());

@@ -24,28 +24,32 @@ type PanelPos struct {
 }
 
 type Config struct {
-	Location     *Location `json:"location"`
-	Mode         string    `json:"mode"`
-	Density      float64   `json:"density"`
-	Wind         float64   `json:"wind"`
-	Opacity      float64   `json:"opacity"`
-	PanelOpacity float64   `json:"panelOpacity"`
-	Sound        bool      `json:"sound"`
-	DesktopOnly  bool      `json:"desktopOnly"`
-	AllDisplays  bool      `json:"allDisplays"`
-	AutoStart    bool      `json:"autoStart"`
-	PanelVisible bool      `json:"panelVisible"`
-	PanelPos     *PanelPos `json:"panelPos"`
+	Location      *Location `json:"location"`
+	Mode          string    `json:"mode"`
+	Density       float64   `json:"density"`
+	Wind          float64   `json:"wind"`
+	Opacity       float64   `json:"opacity"`
+	PanelOpacity  float64   `json:"panelOpacity"`
+	Tyndall       bool      `json:"tyndall"`
+	TyndallCorner string    `json:"tyndallCorner"`
+	Sound         bool      `json:"sound"`
+	DesktopOnly   bool      `json:"desktopOnly"`
+	AllDisplays   bool      `json:"allDisplays"`
+	AutoStart     bool      `json:"autoStart"`
+	PanelVisible  bool      `json:"panelVisible"`
+	PanelPos      *PanelPos `json:"panelPos"`
 }
 
 func defaultConfig() Config {
 	return Config{
-		Mode:         "auto",
-		Density:      1.0,
-		Wind:         1.0,
-		Opacity:      1.0,
-		PanelOpacity: 1.0,
-		PanelVisible: true,
+		Mode:          "auto",
+		Density:       1.0,
+		Wind:          1.0,
+		Opacity:       1.0,
+		PanelOpacity:  1.0,
+		Tyndall:       true,
+		TyndallCorner: "left",
+		PanelVisible:  true,
 	}
 }
 
@@ -94,6 +98,19 @@ func (s *ConfigStore) load() {
 	}
 	if cfg.PanelOpacity == 0 {
 		cfg.PanelOpacity = def.PanelOpacity
+	}
+	// 布尔 / 字符串新字段：只有配置里显式写过才用配置值，否则给默认值
+	// （避免旧配置文件升级后 bool 零值把丁达尔效应默认关掉）。
+	var keys map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &keys)
+	if _, ok := keys["tyndall"]; !ok {
+		cfg.Tyndall = def.Tyndall
+	}
+	if _, ok := keys["tyndallCorner"]; !ok || cfg.TyndallCorner == "" {
+		cfg.TyndallCorner = def.TyndallCorner
+	}
+	if cfg.TyndallCorner != "right" {
+		cfg.TyndallCorner = "left"
 	}
 	s.data = cfg
 }

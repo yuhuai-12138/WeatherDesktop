@@ -295,7 +295,7 @@ func (c *Core) updateTray() {
 
 	effects := [][2]string{
 		{"auto", "自动跟随天气"},
-		{"clear", "晴朗"}, {"fog", "雾气"},
+		{"clear", "晴朗"}, {"cloudy", "多云"}, {"fog", "雾气"},
 		{"light", "小雨"}, {"moderate", "中雨"}, {"heavy", "大雨"}, {"storm", "雷雨"},
 		{"snow-light", "小雪"}, {"snow-moderate", "中雪"}, {"snow-heavy", "大雪"},
 	}

@@ -51,7 +51,7 @@ var wmoText = map[int]string{
 }
 
 var effectLabel = map[string]string{
-	"clear": "晴朗", "fog": "雾气", "light": "小雨", "moderate": "中雨",
+	"clear": "晴朗", "cloudy": "多云", "fog": "雾气", "light": "小雨", "moderate": "中雨",
 	"heavy": "大雨", "storm": "雷雨",
 	"snow-light": "小雪", "snow-moderate": "中雪", "snow-heavy": "大雪",
 	"snow": "中雪", // 兼容旧配置中的「落雪」
@@ -128,6 +128,9 @@ func mapWeatherToEffect(current map[string]any) map[string]any {
 			effect = "light"
 		}
 		intensity = math.Min(1, math.Max(0.35, mmh/9))
+	case containsInt([]int{2, 3}, code):
+		// 多云 / 阴：介于晴朗与雾气之间，配合丁达尔射线的云层遮挡
+		effect, intensity = "cloudy", 0.5
 	case containsInt([]int{45, 48}, code):
 		effect, intensity = "fog", 0.65
 	}
@@ -195,6 +198,39 @@ func locateIPAPI() (ipFix, error) {
 		region: str(d["regionName"]), city: str(d["city"]),
 		country: str(d["country"]),
 	}, nil
+}
+
+// reverseDistrict 用原始 IP 坐标逆地理编码到「区 / 县」一级。
+// BigDataCloud 的 client 接口无需 API Key，返回中文 administrative 层级；
+// 中国市辖区 / 县的 adminLevel 为 6，比 locality 字段更稳定（后者偶尔到街道）。
+func reverseDistrict(lat, lon float64) string {
+	u := fmt.Sprintf("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=%v&longitude=%v&localityLanguage=zh", lat, lon)
+	var d map[string]any
+	if err := fetchJSON(u, &d); err != nil {
+		return ""
+	}
+	info, _ := d["localityInfo"].(map[string]any)
+	admin, _ := info["administrative"].([]any)
+	for _, item := range admin {
+		r, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if int(num(r["adminLevel"])) == 6 {
+			if name := str(r["name"]); hasCJK(name) {
+				return name
+			}
+		}
+	}
+	locality := str(d["locality"])
+	if !hasCJK(locality) {
+		return ""
+	}
+	// 街道 / 乡镇不算区级，避免显示过细的地址
+	if strings.HasSuffix(locality, "街道") || strings.HasSuffix(locality, "镇") || strings.HasSuffix(locality, "乡") {
+		return ""
+	}
+	return locality
 }
 
 func autoLocate() (Location, error) {
@@ -284,6 +320,12 @@ func autoLocate() (Location, error) {
 		break
 	}
 
+	// 市级定位之后再精确到区：逆地理编码使用 IP 原始坐标，
+	// 而不是 geocoding 命中的城市中心坐标（后者会把所有人都算到市中心所在区）。
+	if district := reverseDistrict(fix.lat, fix.lon); district != "" && !strings.Contains(name, district) {
+		name = strings.Join(nonEmpty(name, district), " · ")
+	}
+
 	return Location{
 		Name: name, Lat: lat, Lon: lon,
 		Admin1: regionName, Country: fix.country, Auto: true,
@@ -339,11 +381,60 @@ func searchCity(query string) ([]map[string]any, error) {
 	return out, nil
 }
 
+// rainETA 返回未来 24 小时内第一场降雨距当前时刻的分钟数；无降雨预测返回 nil。
+// 时间字符串是 API 按 timezone=auto 给出的本地墙上时间，两端用同一格式解析后相减即可。
+func rainETA(data map[string]any, currentTime string) any {
+	if len(currentTime) < 16 {
+		return nil
+	}
+	cur, err := time.Parse("2006-01-02T15:04", currentTime[:16])
+	if err != nil {
+		return nil
+	}
+	hourly, _ := data["hourly"].(map[string]any)
+	if hourly == nil {
+		return nil
+	}
+	times, _ := hourly["time"].([]any)
+	precips, _ := hourly["precipitation"].([]any)
+	probs, _ := hourly["precipitation_probability"].([]any)
+	for i, tv := range times {
+		ts := str(tv)
+		if len(ts) < 16 {
+			continue
+		}
+		t, err := time.Parse("2006-01-02T15:04", ts[:16])
+		if err != nil {
+			continue
+		}
+		d := t.Sub(cur)
+		if d < 0 || d > 24*time.Hour {
+			continue
+		}
+		amount := 0.0
+		if i < len(precips) {
+			amount = num(precips[i])
+		}
+		prob := 0.0
+		if i < len(probs) {
+			prob = num(probs[i])
+		}
+		if amount > 0.05 || (prob >= 60 && amount > 0) {
+			return map[string]any{
+				"minutes":     int(d.Minutes()),
+				"amount":      amount,
+				"probability": prob,
+			}
+		}
+	}
+	return nil
+}
+
 func refreshWeather(loc Location, previous map[string]any) (map[string]any, error) {
 	u := fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%v&longitude=%v"+
 		"&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,snowfall,"+
 		"weather_code,wind_speed_10m,wind_direction_10m,is_day,cloud_cover"+
-		"&hourly=precipitation_probability&forecast_days=1&timezone=auto", loc.Lat, loc.Lon)
+		"&hourly=precipitation_probability,precipitation&forecast_days=2&timezone=auto", loc.Lat, loc.Lon)
 	var data map[string]any
 	if err := fetchJSON(u, &data); err != nil {
 		base := map[string]any{"effect": "clear", "intensity": 0, "effectLabel": "无效果", "weatherText": "天气获取失败"}
@@ -381,6 +472,7 @@ func refreshWeather(loc Location, previous map[string]any) (map[string]any, erro
 	mapped["cloudCover"] = current["cloud_cover"]
 	mapped["isDay"] = num(current["is_day"]) != 0
 	mapped["precipProb"] = precipProb
+	mapped["rainETA"] = rainETA(data, timeStr)
 	mapped["time"] = timeStr
 	mapped["updatedAt"] = time.Now().UnixMilli()
 	mapped["error"] = nil
