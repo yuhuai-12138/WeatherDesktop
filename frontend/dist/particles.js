@@ -6,19 +6,24 @@
   let W = 0, H = 0, DPR = 1;
   let config = { density: 1, wind: 1, opacity: 1, mode: 'auto' };
   let weather = null;
-  let drops = [], flakes = [], beads = [], splashes = [], clouds = [];
+  let drops = [], flakes = [], beads = [], splashes = [], micro = [], rings = [], clouds = [];
   let bolt = null, flash = 0;
-  let rainLv = 0, snowLv = 0, beadLv = 0, fogLv = 0;
+  let rainLv = 0, snowLv = 0, beadLv = 0, fogLv = 0, flakeScale = 1;
   let last = performance.now(), elapsed = 0;
 
+  // flake：雪花尺寸等级（小雪 < 中雪 < 大雪）
+  // snow：粒子密度系数，与雨共用同一基数，密度与下雨时同一量级
   const EFFECTS = {
-    clear:    { rain: 0,    snow: 0,    fog: 0.05, bead: 0,    storm: false },
-    fog:      { rain: 0,    snow: 0,    fog: 0.95, bead: 0.12, storm: false },
-    light:    { rain: 0.068, snow: 0,   fog: 0.16, bead: 0.06,  storm: false },
-    moderate: { rain: 0.64,  snow: 0,   fog: 0.22, bead: 0.55,  storm: false },
-    heavy:    { rain: 1.70,  snow: 0,   fog: 0.44, bead: 1.445, storm: false },
-    snow:     { rain: 0,     snow: 0.80,fog: 0.18, bead: 0.08,  storm: false },
-    storm:    { rain: 1.70,  snow: 0,   fog: 0.48, bead: 1.53,  storm: true  }
+    clear:          { rain: 0,     snow: 0,    flake: 0,    fog: 0.05, bead: 0,     storm: false },
+    fog:            { rain: 0,     snow: 0,    flake: 0,    fog: 0.95, bead: 0.12,  storm: false },
+    light:          { rain: 0.068, snow: 0,    flake: 0,    fog: 0.16, bead: 0.06,  storm: false },
+    moderate:       { rain: 0.64,  snow: 0,    flake: 0,    fog: 0.22, bead: 0.55,  storm: false },
+    heavy:          { rain: 1.70, snow: 0,    flake: 0,    fog: 0.44, bead: 1.445, storm: false },
+    'snow-light':   { rain: 0,     snow: 0.62, flake: 0.42, fog: 0.12, bead: 0.04,  storm: false },
+    'snow-moderate':{ rain: 0,     snow: 0.95, flake: 0.68, fog: 0.18, bead: 0.06,  storm: false },
+    'snow-heavy':   { rain: 0,     snow: 1.60, flake: 1.00, fog: 0.26, bead: 0.10,  storm: false },
+    snow:           { rain: 0,     snow: 0.95, flake: 0.68, fog: 0.18, bead: 0.06,  storm: false }, // 兼容旧配置的「落雪」
+    storm:          { rain: 1.70, snow: 0,    flake: 0,    fog: 0.48, bead: 1.53,  storm: true  }
   };
 
   function makeSprite(size, draw) {
@@ -28,20 +33,40 @@
     return c;
   }
 
-  const beadSprite = makeSprite(72, (g, s) => {
-    const cx = s / 2, cy = s / 2, r = s * 0.36;
-    let gr = g.createRadialGradient(cx, cy + 2, r * 0.25, cx, cy + 2, r * 1.35);
-    gr.addColorStop(0, 'rgba(10,30,55,0.10)');
-    gr.addColorStop(1, 'rgba(10,30,55,0)');
-    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy + 2, r * 1.35, 0, 7); g.fill();
-    gr = g.createRadialGradient(cx - r * 0.25, cy - r * 0.32, r * 0.05, cx, cy, r);
-    gr.addColorStop(0, 'rgba(238,249,255,0.50)');
-    gr.addColorStop(0.55, 'rgba(150,205,240,0.16)');
-    gr.addColorStop(0.84, 'rgba(205,235,255,0.34)');
-    gr.addColorStop(1, 'rgba(240,250,255,0.06)');
-    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.78)';
-    g.beginPath(); g.ellipse(cx - r * 0.28, cy - r * 0.34, r * 0.17, r * 0.10, -0.6, 0, 7); g.fill();
+  // 玻璃上的水珠：上亮下暗的折射水体 + 表面张力亮环 + 镜面高光
+  const beadSprite = makeSprite(96, (g, s) => {
+    const cx = s / 2, cy = s / 2, r = s * 0.34;
+    let gr = g.createRadialGradient(cx, cy + r * 0.18, r * 0.2, cx, cy, r * 1.5);
+    gr.addColorStop(0, 'rgba(6,20,38,0.17)');
+    gr.addColorStop(0.72, 'rgba(8,26,48,0.08)');
+    gr.addColorStop(1, 'rgba(8,26,48,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r * 1.5, 0, 7); g.fill();
+
+    gr = g.createLinearGradient(0, cy - r, 0, cy + r);
+    gr.addColorStop(0, 'rgba(226,244,255,0.30)');
+    gr.addColorStop(0.45, 'rgba(120,178,220,0.08)');
+    gr.addColorStop(1, 'rgba(12,38,66,0.40)');
+    g.fillStyle = gr;
+    g.beginPath(); g.ellipse(cx, cy, r, r * 1.06, 0, 0, 7); g.fill();
+
+    g.strokeStyle = 'rgba(214,240,255,0.34)'; g.lineWidth = s * 0.014;
+    g.beginPath(); g.ellipse(cx, cy, r * 0.96, r * 1.02, 0, 0, 7); g.stroke();
+    g.strokeStyle = 'rgba(235,250,255,0.26)'; g.lineWidth = s * 0.02;
+    g.beginPath(); g.ellipse(cx, cy + r * 0.12, r * 0.82, r * 0.88, 0, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.62)';
+    g.beginPath(); g.ellipse(cx - r * 0.32, cy - r * 0.38, r * 0.19, r * 0.11, -0.6, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.26)';
+    g.beginPath(); g.ellipse(cx + r * 0.26, cy - r * 0.16, r * 0.08, r * 0.13, 0.4, 0, 7); g.fill();
+  });
+
+  // 细雪专用：核心更实、边缘更快衰减，缩小后依然清晰
+  const dotSprite = makeSprite(32, (g, s) => {
+    const c = s / 2;
+    const gr = g.createRadialGradient(c, c, 0, c, c, c);
+    gr.addColorStop(0, 'rgba(255,255,255,0.96)');
+    gr.addColorStop(0.34, 'rgba(242,250,255,0.62)');
+    gr.addColorStop(1, 'rgba(215,238,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
   });
 
   const glowSprite = makeSprite(64, (g, s) => {
@@ -93,7 +118,7 @@
     canvas.width = Math.round(W * DPR);
     canvas.height = Math.round(H * DPR);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    drops = []; flakes = []; beads = []; splashes = []; clouds = [];
+    drops = []; flakes = []; beads = []; splashes = []; micro = []; rings = []; clouds = [];
     const n = 6;
     for (let i = 0; i < n; i++) {
       clouds.push({
@@ -119,6 +144,7 @@
       snow: e.snow * boost * d,
       fog: e.fog,
       bead: e.bead * d,
+      flake: e.snow > 0 ? e.flake : flakeScale,
       storm: e.storm,
       base,
       wind: Math.max(0, Math.min(2.5, config.wind))
@@ -138,53 +164,84 @@
     };
   }
 
+  // 雪花按等级缩放：小雪细碎、中雪中等、大雪保留原尺寸
   function spawnFlake(randomY) {
     const depth = 0.25 + Math.random() * 0.75;
+    const s = Math.max(0.2, flakeScale);
     return {
       x: Math.random() * W,
       y: randomY ? Math.random() * H : -20 - Math.random() * 60,
       depth,
-      r: (1.7 + 4.5 * depth) * (0.8 + Math.random() * 0.4),
-      speed: (26 + 62 * depth) * (0.8 + Math.random() * 0.4),
-      swayAmp: 10 + 36 * depth,
+      r: (1.7 + 4.5 * depth) * (0.8 + Math.random() * 0.4) * s,
+      speed: (26 + 62 * depth) * (0.8 + Math.random() * 0.4) * (0.68 + 0.32 * s),
+      swayAmp: (10 + 36 * depth) * s,
       swayFreq: 0.45 + Math.random() * 0.85,
       phase: Math.random() * Math.PI * 2,
-      alpha: 0.32 + 0.55 * depth,
+      alpha: (0.32 + 0.55 * depth) * (0.82 + 0.18 * s),
       spin: (Math.random() - 0.5) * 0.9,
       angle: Math.random() * Math.PI * 2,
-      crystal: depth > 0.72 && Math.random() < 0.46
+      crystal: depth > 0.72 && Math.random() < 0.46 * s * s
     };
   }
 
-  function spawnBead(randomY) {
+  // 玻璃水珠状态机：凝聚（pinned）→ 受重力滑落 → 留下湿痕 → 吞并路径上的小水珠
+  function spawnBead(randomY, x, y) {
     return {
-      x: Math.random() * W,
-      y: randomY ? Math.random() * H : -20,
-      r: 3 + Math.random() * 6.5,
-      vy: 1.5 + Math.random() * 7,
-      alpha: 0.35 + Math.random() * 0.45,
-      hold: Math.random() * 1.5,
-      trail: 0
+      x: x == null ? Math.random() * W : x,
+      y: y == null ? (randomY ? Math.random() * H : -20) : y,
+      r: 1.6 + Math.random() * 2.4,
+      rMax: 4.5 + Math.random() * 7,
+      vy: 0,
+      alpha: 0.38 + Math.random() * 0.38,
+      hold: 0.5 + Math.random() * 3.2,
+      pinned: true,
+      trail: [],
+      wobble: Math.random() * Math.PI * 2,
+      life: 0,
+      dead: false
     };
   }
 
   function syncCounts(t, dt) {
     const smooth = Math.min(1, dt * 1.7);
     rainLv += (Math.min(t.rain, 3.2) - rainLv) * smooth;
-    snowLv += (Math.min(t.snow, 1.5) - snowLv) * smooth;
+    snowLv += (Math.min(t.snow, 3.2) - snowLv) * smooth;
+    flakeScale += (t.flake - flakeScale) * smooth;
     beadLv += (Math.min(t.bead, 2.6) - beadLv) * smooth;
     fogLv += (t.fog - fogLv) * smooth;
 
     const nRain = Math.round(t.base * rainLv);
-    const nSnow = Math.round(t.base * 0.78 * snowLv);
+    const nSnow = Math.round(t.base * snowLv); // 与雨共用基数
     const nBead = Math.round((28 + t.base * 0.12) * beadLv);
 
     while (drops.length < nRain) drops.push(spawnDrop(true));
     if (drops.length > nRain) drops.length = nRain;
     while (flakes.length < nSnow) flakes.push(spawnFlake(true));
     if (flakes.length > nSnow) flakes.length = nSnow;
+    // 水珠不强制截断：撞击生成、滑落消失由状态机自行平衡，此处只补足基础数量
     while (beads.length < nBead) beads.push(spawnBead(true));
-    if (beads.length > nBead) beads.length = nBead;
+  }
+
+  // ---------- 撞击：飞溅微滴 / 扩散环 / 新水珠 ----------
+  function addRing(x, y, max, alpha) {
+    if (rings.length < 80) rings.push({ x, y, r: 1, max, alpha, t: 0, dur: 0.3 + Math.random() * 0.24 });
+  }
+
+  function addMicro(x, y, n, power) {
+    for (let i = 0; i < n && micro.length < 200; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = power * (0.35 + Math.random() * 0.85);
+      micro.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - power * 0.32,
+        r: 0.6 + Math.random() * 1.1, t: 0, dur: 0.22 + Math.random() * 0.32
+      });
+    }
+  }
+
+  function impactAt(x, y) {
+    if (beads.length < 150 && Math.random() < 0.7) beads.push(spawnBead(false, x, y));
+    addRing(x, y, 10 + Math.random() * 16, 0.5);
+    addMicro(x, y, 2 + Math.floor(Math.random() * 4), 60 + Math.random() * 80);
   }
 
   function makeBolt() {
@@ -231,8 +288,10 @@
       d.x += windPx * d.depth * dt;
       if (d.y - d.len > H + 30) {
         if (splashes.length < 90 && Math.random() < 0.22) {
-          splashes.push({ x: d.x, y: H - 4 - Math.random() * 34,
-            r: 1, max: 9 + Math.random() * 16, t: 0, dur: 0.3 + Math.random() * 0.28 });
+          const sx = d.x, sy = H - 4 - Math.random() * 34;
+          splashes.push({ x: sx, y: sy, r: 1, max: 9 + Math.random() * 16, t: 0, dur: 0.3 + Math.random() * 0.28 });
+          addRing(sx, sy, 12 + Math.random() * 18, 0.38);
+          addMicro(sx, sy, 1 + Math.floor(Math.random() * 3), 40 + Math.random() * 65);
         }
         Object.assign(d, spawnDrop(false));
         d.x = Math.random() * (W + 260) - 130;
@@ -274,44 +333,130 @@
         ctx.drawImage(crystalSprite, -size / 2, -size / 2, size, size);
         ctx.restore();
       } else {
-        ctx.drawImage(glowSprite, f.x - size / 2, f.y - size / 2, size, size);
+        // 小雪用实心细点，中雪/大雪用柔和光斑
+        const sprite = flakeScale < 0.75 ? dotSprite : glowSprite;
+        ctx.drawImage(sprite, f.x - size / 2, f.y - size / 2, size, size);
       }
     }
     ctx.globalAlpha = 1;
   }
 
+  // 落地水花：双层椭圆波纹 + 中心亮斑
   function drawSplashes(dt) {
     for (let i = splashes.length - 1; i >= 0; i--) {
       const s = splashes[i];
       s.t += dt;
       if (s.t >= s.dur) { splashes.splice(i, 1); continue; }
       const p = s.t / s.dur;
-      const r = s.r + (s.max - s.r) * p;
-      ctx.strokeStyle = `rgba(190,226,255,${(1 - p) * 0.34})`;
+      const e = 1 - Math.pow(1 - p, 2);
+      const r = s.r + (s.max - s.r) * e;
+      ctx.strokeStyle = `rgba(190,226,255,${(1 - p) * 0.30})`;
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.ellipse(s.x, s.y, r, r * 0.28, 0, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(s.x, s.y, r, r * 0.28, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(226,246,255,${(1 - p) * 0.18})`;
+      ctx.beginPath(); ctx.ellipse(s.x, s.y, r * 0.55, r * 0.15, 0, 0, Math.PI * 2); ctx.stroke();
+      if (p < 0.35) {
+        ctx.fillStyle = `rgba(240,250,255,${(0.35 - p) * 0.55})`;
+        ctx.beginPath(); ctx.ellipse(s.x, s.y, 2.2, 1, 0, 0, Math.PI * 2); ctx.fill();
+      }
     }
   }
 
-  function drawBeads(dt) {
-    for (const b of beads) {
-      if (b.hold > 0) b.hold -= dt;
-      else {
+  // 雨滴击中玻璃时的扩散冲击环
+  function drawRings(dt) {
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const g = rings[i];
+      g.t += dt;
+      if (g.t >= g.dur) { rings.splice(i, 1); continue; }
+      const p = g.t / g.dur, e = 1 - Math.pow(1 - p, 2);
+      const r = g.r + (g.max - g.r) * e;
+      ctx.strokeStyle = `rgba(216,242,255,${(1 - p) * g.alpha * 0.55})`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.ellipse(g.x, g.y, r, r * 0.88, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,255,255,${(1 - p) * g.alpha * 0.22})`;
+      ctx.beginPath(); ctx.ellipse(g.x, g.y, r * 0.6, r * 0.52, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  // 撞击飞溅的微小水滴（带重力与拖尾）
+  function drawMicro(dt) {
+    for (let i = micro.length - 1; i >= 0; i--) {
+      const m = micro[i];
+      m.t += dt;
+      if (m.t >= m.dur) { micro.splice(i, 1); continue; }
+      const p = m.t / m.dur;
+      m.vy += 780 * dt;
+      m.x += m.vx * dt; m.y += m.vy * dt;
+      const a = (1 - p) * 0.75;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = `rgba(220,242,255,${a * 0.55})`;
+      ctx.lineWidth = m.r * 0.7;
+      ctx.beginPath(); ctx.moveTo(m.x - m.vx * 0.012, m.y - m.vy * 0.012); ctx.lineTo(m.x, m.y); ctx.stroke();
+      ctx.fillStyle = `rgba(248,253,255,${a})`;
+      ctx.beginPath(); ctx.arc(m.x, m.y, m.r * 0.6, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function drawBeads(dt, windPx) {
+    for (let i = beads.length - 1; i >= 0; i--) {
+      const b = beads[i];
+      if (b.dead) { beads.splice(i, 1); continue; }
+      b.life += dt;
+
+      if (b.pinned) {
+        // 凝聚：水汽慢慢聚成水珠
+        b.r = Math.min(b.rMax, b.r + dt * (0.55 + b.r * 0.16));
+        b.hold -= dt;
+        if (b.hold <= 0 || b.r >= b.rMax) {
+          b.pinned = false;
+          b.vy = 6 + b.r * 1.8;
+          addRing(b.x, b.y, b.r * 2.4, 0.24);
+        }
+      } else {
+        // 滑落：重力加速、轻微横向摆动，并吞并沿途静止的小水珠
+        b.vy = Math.min(260, b.vy + (52 + b.r * 9) * dt);
         b.y += b.vy * dt;
-        b.trail += b.vy * dt;
+        b.x += (Math.sin(b.life * 2.4 + b.wobble) * 4 + windPx * 0.012) * dt;
+        if (!b.trail.length || b.y - b.trail[b.trail.length - 1].y > 3.5)
+          b.trail.push({ x: b.x, y: b.y - b.r * 0.35, a: 1 });
+        for (const o of beads) {
+          if (o === b || o.dead || !o.pinned) continue;
+          if (Math.abs(o.x - b.x) < (b.r + o.r) * 0.9 && Math.abs(o.y - b.y) < (b.r + o.r) * 1.2) {
+            b.r = Math.min(b.rMax * 2.2, b.r + o.r * 0.5);
+            b.vy += 8;
+            o.dead = true;
+          }
+        }
       }
-      if (b.y - b.r > H + 20) Object.assign(b, spawnBead(false));
-      if (b.trail > 8) {
-        ctx.strokeStyle = `rgba(195,228,250,${b.alpha * 0.10})`;
-        ctx.lineWidth = b.r * 0.36;
+
+      for (let k = b.trail.length - 1; k >= 0; k--) {
+        b.trail[k].a -= dt * 0.22;
+        if (b.trail[k].a <= 0) b.trail.splice(k, 1);
+      }
+      if (b.y - b.r > H + 20) { beads.splice(i, 1); continue; }
+
+      // 湿痕：渐隐细线 + 沿途残留的微小水点
+      if (b.trail.length > 1) {
         ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(b.x, b.y - b.r * 0.4); ctx.lineTo(b.x, b.y - b.trail); ctx.stroke();
+        for (let k = 1; k < b.trail.length; k++) {
+          const p0 = b.trail[k - 1], p1 = b.trail[k];
+          ctx.strokeStyle = `rgba(198,230,252,${Math.min(0.16, p1.a * b.alpha * 0.14)})`;
+          ctx.lineWidth = Math.max(0.7, b.r * 0.30 * p1.a);
+          ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(232,248,255,0.20)';
+        for (let k = 0; k < b.trail.length; k += 4) {
+          const p = b.trail[k];
+          ctx.globalAlpha = p.a * 0.5;
+          ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0.45, b.r * 0.12), 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
       }
-      const size = b.r * 3.2;
+
+      const size = b.r * 3.3;
+      const stretch = b.pinned ? 1 : 1 + Math.min(0.35, b.vy / 700);
       ctx.globalAlpha = b.alpha;
-      ctx.drawImage(beadSprite, b.x - size / 2, b.y - size / 2, size, size);
+      ctx.drawImage(beadSprite, b.x - size / 2, b.y - size * stretch / 2, size, size * stretch);
     }
     ctx.globalAlpha = 1;
   }
@@ -320,7 +465,7 @@
     if (lv <= 0.02) return;
     const g = ctx.createLinearGradient(0, H - 90, 0, H);
     g.addColorStop(0, 'rgba(225,240,255,0)');
-    g.addColorStop(1, `rgba(230,244,255,${0.20 * lv})`);
+    g.addColorStop(1, `rgba(230,244,255,${Math.min(0.28, 0.20 * lv)})`);
     ctx.fillStyle = g;
     ctx.fillRect(0, H - 90, W, 90);
   }
@@ -360,7 +505,7 @@
     const eff = currentEffect();
     if (eff === 'clear') return;
     const g = ctx.createRadialGradient(W / 2, H * 0.35, Math.min(W, H) * 0.25, W / 2, H / 2, Math.max(W, H) * 0.78);
-    if (eff === 'snow') {
+    if (eff.startsWith('snow')) {
       g.addColorStop(0, 'rgba(215,235,255,0)');
       g.addColorStop(1, 'rgba(150,192,235,0.09)');
     } else {
@@ -385,10 +530,15 @@
     drawFog(dt, fogLv);
     drawAmbient();
     if (drops.length) drawRain(dt, t, windPx);
+    // 雨滴持续打在「玻璃」上：生成新水珠、冲击环与飞溅微滴
+    if (rainLv > 0.05 && Math.random() < dt * rainLv * 3.2)
+      impactAt(Math.random() * W, H * (0.1 + Math.random() * 0.8));
     if (flakes.length) drawSnow(dt, windPx);
+    if (rings.length) drawRings(dt);
     if (splashes.length) drawSplashes(dt);
+    if (micro.length) drawMicro(dt);
     drawSnowGround(snowLv);
-    if (beads.length) drawBeads(dt);
+    if (beads.length) drawBeads(dt, windPx);
     drawLightning(dt, t);
 
     requestAnimationFrame(frame);

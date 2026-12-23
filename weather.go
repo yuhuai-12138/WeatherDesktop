@@ -52,7 +52,9 @@ var wmoText = map[int]string{
 
 var effectLabel = map[string]string{
 	"clear": "晴朗", "fog": "雾气", "light": "小雨", "moderate": "中雨",
-	"heavy": "大雨", "snow": "落雪", "storm": "雷雨",
+	"heavy": "大雨", "storm": "雷雨",
+	"snow-light": "小雪", "snow-moderate": "中雪", "snow-heavy": "大雪",
+	"snow": "中雪", // 兼容旧配置中的「落雪」
 }
 
 func num(v any) float64 {
@@ -88,13 +90,15 @@ func mapWeatherToEffect(current map[string]any) map[string]any {
 	case containsInt([]int{95, 96, 99}, code):
 		effect, intensity = "storm", 1
 	case containsInt([]int{71, 73, 75, 77, 85, 86}, code):
-		effect = "snow"
-		if code == 75 || code == 86 {
-			intensity = 1
-		} else if code == 73 {
-			intensity = 0.78
-		} else {
-			intensity = 0.58
+		// 三级雪：WMO 代码为主，结合实时降雪量（cm/h）升级
+		snowfall := num(current["snowfall"])
+		switch {
+		case code == 75 || code == 86 || snowfall >= 2.5:
+			effect, intensity = "snow-heavy", 1
+		case code == 73 || snowfall >= 0.8:
+			effect, intensity = "snow-moderate", 0.78
+		default:
+			effect, intensity = "snow-light", 0.58
 		}
 	case containsInt([]int{51, 53, 55, 56, 57}, code):
 		effect = "light"

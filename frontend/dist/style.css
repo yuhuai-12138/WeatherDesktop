@@ -69,7 +69,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   background: radial-gradient(circle, rgba(160,215,255,0.18), transparent 70%);
   pointer-events: none;
 }
-.hero.eff-snow { background: linear-gradient(140deg, rgba(140,190,235,0.32), rgba(70,110,160,0.20)); }
+.hero.eff-snow, .hero.eff-snow-light, .hero.eff-snow-moderate, .hero.eff-snow-heavy { background: linear-gradient(140deg, rgba(140,190,235,0.32), rgba(70,110,160,0.20)); }
+.hero.eff-snow-light { background: linear-gradient(140deg, rgba(160,205,240,0.26), rgba(90,135,180,0.16)); }
+.hero.eff-snow-heavy { background: linear-gradient(140deg, rgba(122,178,228,0.40), rgba(56,96,148,0.26)); }
 .hero.eff-heavy, .hero.eff-storm { background: linear-gradient(140deg, rgba(62,92,148,0.36), rgba(32,48,82,0.28)); }
 .hero.eff-clear { background: linear-gradient(140deg, rgba(220,168,92,0.28), rgba(72,118,168,0.20)); }
 .hero.eff-fog { background: linear-gradient(140deg, rgba(150,172,190,0.28), rgba(80,102,125,0.20)); }
@@ -118,9 +120,17 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 }
 .hint { font-size: 10.5px; font-weight: 400; color: var(--muted); }
 
-.mode-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+/* 桌面效果：一个种类占一行，行内按等级排列 */
+.mode-rows { display: flex; flex-direction: column; gap: 7px; }
+.mode-row { display: flex; align-items: center; gap: 8px; }
+.mode-label { flex: 0 0 44px; text-align: right; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.mode-btns { flex: 1 1 auto; min-width: 0; display: grid; gap: 6px; }
+.mode-btns.cols-1 { grid-template-columns: repeat(1, 1fr); }
+.mode-btns.cols-2 { grid-template-columns: repeat(2, 1fr); }
+.mode-btns.cols-3 { grid-template-columns: repeat(3, 1fr); }
+.mode-btns.cols-4 { grid-template-columns: repeat(4, 1fr); }
 .mode-btn {
-  height: 34px; border-radius: 10px; cursor: pointer;
+  height: 34px; border-radius: 10px; cursor: pointer; padding: 0 2px;
   border: 1px solid rgba(255,255,255,0.09);
   background: var(--card); color: #c4d8ee; font-size: 12px;
   transition: .18s; font-family: inherit;

@@ -56,15 +56,36 @@
 
       <section class="block">
         <div class="block-title"><span>桌面效果</span><span class="hint" id="mode-hint">自动跟随实时天气</span></div>
-        <div class="mode-grid" id="mode-grid">
-          <button class="mode-btn active" data-mode="auto">自动</button>
-          <button class="mode-btn" data-mode="clear">晴朗</button>
-          <button class="mode-btn" data-mode="light">小雨</button>
-          <button class="mode-btn" data-mode="moderate">中雨</button>
-          <button class="mode-btn" data-mode="heavy">大雨</button>
-          <button class="mode-btn" data-mode="snow">落雪</button>
-          <button class="mode-btn" data-mode="storm">雷雨</button>
-          <button class="mode-btn" data-mode="fog">雾气</button>
+        <!-- 一个种类占一行：自动 / 晴雾 / 雨 / 雪 -->
+        <div class="mode-rows" id="mode-grid">
+          <div class="mode-row">
+            <span class="mode-label">自动</span>
+            <div class="mode-btns cols-1"><button class="mode-btn active" data-mode="auto">跟随实时天气</button></div>
+          </div>
+          <div class="mode-row">
+            <span class="mode-label">晴 / 雾</span>
+            <div class="mode-btns cols-2">
+              <button class="mode-btn" data-mode="clear">晴朗</button>
+              <button class="mode-btn" data-mode="fog">雾气</button>
+            </div>
+          </div>
+          <div class="mode-row">
+            <span class="mode-label">雨</span>
+            <div class="mode-btns cols-4">
+              <button class="mode-btn" data-mode="light">小雨</button>
+              <button class="mode-btn" data-mode="moderate">中雨</button>
+              <button class="mode-btn" data-mode="heavy">大雨</button>
+              <button class="mode-btn" data-mode="storm">雷雨</button>
+            </div>
+          </div>
+          <div class="mode-row">
+            <span class="mode-label">雪</span>
+            <div class="mode-btns cols-3">
+              <button class="mode-btn" data-mode="snow-light">小雪</button>
+              <button class="mode-btn" data-mode="snow-moderate">中雪</button>
+              <button class="mode-btn" data-mode="snow-heavy">大雪</button>
+            </div>
+          </div>
         </div>
       </section>
 

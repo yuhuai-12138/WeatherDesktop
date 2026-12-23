@@ -5,8 +5,10 @@
   let toastTimer = null, searchTimer = null;
 
   const MODE_LABEL = {
-    auto: '自动跟随天气', clear: '晴朗', light: '小雨', moderate: '中雨',
-    heavy: '大雨', snow: '落雪', storm: '雷雨', fog: '雾气'
+    auto: '自动跟随天气', clear: '晴朗', fog: '雾气',
+    light: '小雨', moderate: '中雨', heavy: '大雨', storm: '雷雨',
+    'snow-light': '小雪', 'snow-moderate': '中雪', 'snow-heavy': '大雪',
+    snow: '中雪'
   };
 
   function iconSVG(effect, isDay) {
@@ -14,7 +16,15 @@
     const sun = `<circle cx="32" cy="30" r="10"/><path d="M32 8v6M32 46v6M10 30h6M48 30h6M16 14l4 4M44 44l4 4M48 14l-4 4M20 44l-4 4"/>`;
     if (effect === 'clear') return `<svg viewBox="0 0 64 64">${isDay ? sun : `<path d="M41 14a16 16 0 1 0 9 29 13 13 0 0 1-9-29z"/>`}</svg>`;
     if (effect === 'fog') return `<svg viewBox="0 0 64 64">${cloud}<path d="M14 47h36M20 53h28M28 59h20"/></svg>`;
-    if (effect === 'snow') return `<svg viewBox="0 0 64 64">${cloud}<path d="M23 49v8M19 53h8M20.5 50.5l5 5M25.5 50.5l-5 5M41 49v8M37 53h8M38.5 50.5l5 5M43.5 50.5l-5 5"/></svg>`;
+    if (effect.startsWith('snow')) {
+      const lv = effect === 'snow-light' ? 1 : (effect === 'snow-heavy' ? 3 : 2);
+      const marks = lv === 1
+        ? '<path d="M28 48v6M25 51h6M41 52v5M38.5 54.5h5"/>'
+        : lv === 3
+          ? '<path d="M20 46v10M15 51h10M16.5 47.5l7 7M27.5 47.5l-7 7M43 46v10M38 51h10M39.5 47.5l7 7M50.5 47.5l-7 7M32 55v5M29.5 57.5h5"/>'
+          : '<path d="M23 48v8M19 52h8M20.5 49.5l5 5M25.5 49.5l-5 5M41 48v8M37 52h8M38.5 49.5l5 5M43.5 49.5l-5 5"/>';
+      return `<svg viewBox="0 0 64 64">${cloud}${marks}</svg>`;
+    }
     if (effect === 'storm' || effect === 'heavy') return `<svg viewBox="0 0 64 64">${cloud}<path d="M34 43l-6 10h7l-4 9 12-14h-7l5-5z"/></svg>`;
     if (effect === 'moderate') return `<svg viewBox="0 0 64 64">${cloud}<path d="M22 46l-3 9M34 46l-3 9M46 46l-3 9"/></svg>`;
     if (effect === 'light') return `<svg viewBox="0 0 64 64">${cloud}<path d="M25 46l-2 7M40 46l-2 7"/></svg>`;
@@ -66,8 +76,9 @@
       if (!this.active || !this.ctx) return;
       const eff = currentEffect();
       const vol = { clear: 0, fog: 0.015, light: 0.08, moderate: 0.14,
-        heavy: 0.23, storm: 0.27, snow: 0.045 }[eff] || 0.08;
-      const freq = eff === 'snow' || eff === 'fog' ? 520
+        heavy: 0.23, storm: 0.27, snow: 0.045,
+        'snow-light': 0.028, 'snow-moderate': 0.045, 'snow-heavy': 0.075 }[eff] || 0.08;
+      const freq = eff.startsWith('snow') || eff === 'fog' ? 520
         : (eff === 'heavy' || eff === 'storm' ? 2600 : 1500);
       this.gain.gain.setTargetAtTime(vol * (config.opacity || 1), this.ctx.currentTime, 0.5);
       this.filter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.5);
