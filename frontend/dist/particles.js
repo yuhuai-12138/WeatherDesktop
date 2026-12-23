@@ -114,21 +114,25 @@
     g.fillStyle = gr; g.fillRect(0, 0, s, s);
   });
 
-  // 丁达尔射线与云影的静态配置（ resize 时重建，运行状态由 elapsed 驱动 ）
+  // 丁达尔射线与云影的静态配置（ resize 时重建，逐帧状态由 elapsed 驱动 ）
   function initRays() {
     rays = [];
-    const n = 11;
+    const n = 6; // 光线少一点，留出大片干净桌面
     for (let i = 0; i < n; i++) {
       rays.push({
-        p: (i + 0.5) / n + (Math.random() - 0.5) * 0.045,
-        w: 0.018 + Math.random() * 0.055,
-        alpha: 0.10 + Math.random() * 0.16,
-        freq: 0.12 + Math.random() * 0.35,
+        p: (i + 0.5) / n + (Math.random() - 0.5) * 0.06,
+        w: 0.022 + Math.random() * 0.045,
+        alpha: 0.09 + Math.random() * 0.11,
+        // 每条光束独立的生命周期：渐现 → 稳定 → 逐渐变弱消失 → 重新亮起
+        dur: 7 + Math.random() * 8,
+        offset: Math.random(),
+        sway: 0.010 + Math.random() * 0.018,
+        freq: 0.35 + Math.random() * 0.5,
         phase: Math.random() * Math.PI * 2
       });
     }
     shadeClouds = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       shadeClouds.push({
         p: Math.random(),
         depth: 0.28 + Math.random() * 0.5,
@@ -557,7 +561,20 @@
     ctx.fillRect(0, 0, W, H);
   }
 
+  // 光束亮度包络：平滑渐现 → 稳定 → 明显的逐渐变弱过程（smoothstep）
+  function rayEnvelope(p) {
+    if (p < 0.16) {
+      const x = p / 0.16;
+      return x * x * (3 - 2 * x);
+    }
+    if (p < 0.42) return 1;
+    const x = (p - 0.42) / 0.58;
+    const s = x * x * (3 - 2 * x);
+    return 1 - s;
+  }
+
   // 丁达尔效应：从左上 / 右上角辐射的体积光束（白天暖金、夜间冷蓝）。
+  // 每条光束有独立生命周期（渐现 → 渐弱消失）并轻微摆动、伸缩；
   // 射线先画在离屏 canvas 上，多云时再用 destination-out 让飘过的云影
   // 挖掉部分光束，形成「时不时有些位置被遮住」的效果，不会误伤雨/雪粒子。
   function drawTyndall() {
@@ -583,27 +600,36 @@
     rayCtx.setTransform(1, 0, 0, 1, 0, 0);
     rayCtx.clearRect(0, 0, W, H);
 
-    // 光源处的柔和光晕
+    // 光源处的柔和光晕，也跟随整体节奏轻微起伏
+    const haloPulse = 0.78 + 0.22 * Math.sin(elapsed * 0.21);
     const halo = rayCtx.createRadialGradient(ox, oy, 0, ox, oy, Math.min(W, H) * 0.42);
-    halo.addColorStop(0, `rgba(${rgb},${isDay ? 0.26 : 0.17})`);
-    halo.addColorStop(0.42, `rgba(${rgb},0.06)`);
+    halo.addColorStop(0, `rgba(${rgb},${(isDay ? 0.22 : 0.15) * haloPulse})`);
+    halo.addColorStop(0.42, `rgba(${rgb},0.05)`);
     halo.addColorStop(1, `rgba(${rgb},0)`);
     rayCtx.fillStyle = halo;
     rayCtx.fillRect(0, 0, W, H);
 
     for (const r of rays) {
-      const ang = a0 + (a1 - a0) * r.p;
-      const pulse = 0.62 + 0.38 * Math.sin(elapsed * r.freq + r.phase);
-      const a = r.alpha * pulse;
-      const gr = rayCtx.createRadialGradient(ox, oy, R * 0.02, ox, oy, R);
+      const cycle = (elapsed / r.dur + r.offset) % 1;
+      const fade = rayEnvelope(cycle);
+      if (fade <= 0.005) continue; // 变弱到消失后等待下一轮重新亮起
+      // 动态：角度轻微摆动、宽度呼吸、光束长度伸缩
+      const wobble = Math.sin(elapsed * r.freq + r.phase);
+      const ang = a0 + (a1 - a0) * r.p + wobble * r.sway;
+      const w = r.w * (0.82 + 0.18 * Math.sin(elapsed * r.freq * 0.7 + r.phase * 1.3));
+      const reach = R * (0.86 + 0.14 * Math.sin(elapsed * r.freq * 0.43 + r.phase));
+      const breathe = 0.82 + 0.18 * Math.sin(elapsed * r.freq * 1.6 + r.phase);
+      const a = r.alpha * fade * breathe;
+      const gr = rayCtx.createRadialGradient(ox, oy, reach * 0.02, ox, oy, reach);
+      // 沿光束向外也逐渐变弱
       gr.addColorStop(0, `rgba(${rgb},${a})`);
-      gr.addColorStop(0.35, `rgba(${rgb},${a * 0.52})`);
-      gr.addColorStop(0.75, `rgba(${rgb},${a * 0.14})`);
+      gr.addColorStop(0.30, `rgba(${rgb},${a * 0.46})`);
+      gr.addColorStop(0.62, `rgba(${rgb},${a * 0.12})`);
       gr.addColorStop(1, `rgba(${rgb},0)`);
       rayCtx.fillStyle = gr;
       rayCtx.beginPath();
       rayCtx.moveTo(ox, oy);
-      rayCtx.arc(ox, oy, R, ang - r.w, ang + r.w);
+      rayCtx.arc(ox, oy, reach, ang - w, ang + w);
       rayCtx.closePath();
       rayCtx.fill();
     }
@@ -614,7 +640,7 @@
         let drift = (c.p + elapsed * c.speed) % 1;
         if (drift < 0) drift += 1;
         const ang = a0 + (a1 - a0) * drift;
-        const d = R * c.depth;
+        const d = R * 0.9 * c.depth;
         const cx = ox + Math.cos(ang) * d, cy = oy + Math.sin(ang) * d;
         const rr = Math.min(W, H) * (0.16 + c.size);
         // 强度缓慢起伏，让遮挡「时不时」出现
