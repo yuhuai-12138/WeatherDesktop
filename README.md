@@ -54,7 +54,7 @@ Electron 为了一个桌面特效打包了整个 Chromium，而本项目只用�
 
 ## 📦 运行程序
 
-前往 [Releases](https://github.com/yuhuai-12138/WeatherDesktop/releases) 下载 `v2.0.0` 的 `WeatherDesktop-2.0.0.exe`，双击即可运行。
+前往 [Releases](https://github.com/yuhuai-12138/WeatherDesktop/releases) 下载**最新版本**的 `WeatherDesktop-<版本>.exe`（首个 Wails v3 版为 `v2.0.0`），双击即可运行。每次功能提交都会自动发布一个新版本，无需手动构建上传。
 
 **环境要求**：Windows 10 / 11 且已安装 **WebView2 Runtime**（Windows 11 与较新的 Windows 10 默认自带；若缺失，可从微软官网下载 Evergreen Bootstrapper）。不需要 Node.js，也不需要 Go。
 
@@ -86,6 +86,55 @@ wails3 build
 
 ```bash
 export GOPROXY="https://goproxy.cn,direct"
+```
+
+---
+
+## 🔁 自动提交与发版
+
+**约定：每完成一个功能，就提交一次代码并自动发布一个新的 Release。** 这条链路已配置好，无需手工打包或上传 exe。
+
+### 一键使用
+
+```bash
+# 在 wails-v3 分支上完成功能修改后
+./scripts/release.sh "feat: 新增 XX 效果"
+```
+
+Windows PowerShell：
+
+```powershell
+.\scripts\release.ps1 -Message "feat: 新增 XX 效果"
+```
+
+脚本会依次完成：
+
+1. 拉取最新 tag，取 `v<major>.<minor>.<patch>` 并 **patch +1**（例如 `v2.0.0` → `v2.0.1`）
+2. 把新版本同步写入 `build/config.yml` 与 `build/windows/info.json`（exe 的文件版本 / 产品版本与 Release 一致）
+3. `git add -A` → `git commit -m "<消息> (vX.Y.Z)"` → `git push origin HEAD:wails-v3`
+
+### 推送之后发生了什么
+
+`.github/workflows/auto-release.yml` 在 `windows-latest` 上自动执行：
+
+| 步骤 | 内容 |
+| --- | --- |
+| 环境 | 按 `go.mod` 安装 Go 1.26+，按 `go.mod` 中的版本安装 `wails3` CLI |
+| 版本号 | 读取 `build/config.yml` 的 `info.version`；若该 tag 已存在则自动递增 patch 兜底 |
+| 构建 | `wails3 build`（`-tags production`、生成 `.syso`、内嵌 `frontend/dist`），产出 `bin/weather-desktop-wails.exe` |
+| 发布 | 重命名为 `WeatherDesktop-<版本>.exe`，`gh release create` 创建 tag 与 Release，`--generate-notes` 自动汇总本次提交说明并上传 exe |
+
+细节：
+
+- 工作流使用 `GITHUB_TOKEN`（`contents: write`），不需要额外配置密钥；创建的 tag 不会再触发自身（触发条件限定为 `wails-v3` 分支）。
+- 纯 Markdown 文档改动不会触发发版；修改 `.github/workflows/**` 或 `scripts/**` 本身会触发，用于验证自动化链路。
+- 也可以在 Actions 页面手动 **Run workflow**，并填入版本号覆盖（如 `2.1.0`）。
+- `main` 分支是冻结的 Electron 初版（v1.0.0），不参与自动发版。
+
+查看进度：
+
+```bash
+gh run watch "$(gh run list --workflow=auto-release.yml --limit=1 --json databaseId --jq '.[0].databaseId')"
 ```
 
 ---
@@ -145,8 +194,13 @@ weather-desktop-wails/
 ├── weather.go              # IP 定位、地理编码、Open-Meteo、WMO 天气码映射
 ├── desktop.go              # Win32 互操作：屏幕尺寸、WorkerW 桌面嵌入
 ├── go.mod / go.sum
+├── .github/workflows/
+│   └── auto-release.yml      # push 后自动构建 + 打 tag + 发 Release
+├── scripts/
+│   ├── release.sh           # 一键 bump 版本 / commit / push（bash）
+│   └── release.ps1           # 同上（Windows PowerShell）
 ├── build/
-│   ├── config.yml           # 产品元信息（版本 2.0.0）
+│   ├── config.yml           # 产品元信息（版本号，随每次发版递增）
 │   ├── Taskfile.yml          # 前端构建任务（静态模式）
 │   └── windows/              # icon.ico、info.json、manifest、Taskfile
 ├── frontend/dist/            # 最终前端（go:embed 嵌入）

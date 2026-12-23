@@ -1,0 +1,112 @@
+name: Auto Release
+
+# 每次向 wails-v3 分支提交功能后，自动构建 Windows exe 并发布一个新的 Release。
+# 版本号取 build/config.yml 的 info.version；若该 tag 已存在则自动递增 patch。
+# 本地推荐用 scripts/release.sh（或 release.ps1）完成「bump 版本 + commit + push」，
+# push 之后本工作流接管：构建、打 tag、发 Release 并上传 exe。
+
+on:
+  push:
+    branches: [wails-v3]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号覆盖（可选，如 2.1.0）'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & publish
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout (with tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Wails v3 CLI
+        shell: bash
+        env:
+          GOPROXY: https://proxy.golang.org,direct
+        run: |
+          set -euo pipefail
+          WAILS_VER=$(sed -n 's|.*github.com/wailsapp/wails/v3 \(v[^ ]*\).*|\1|p' go.mod | head -n 1)
+          echo "Installing wails3 $WAILS_VER"
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@$WAILS_VER"
+          echo "$(go env GOPATH | sed 's|\\|/|g')/bin" >> "$GITHUB_PATH"
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        env:
+          OVERRIDE: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$OVERRIDE" ]; then
+            VERSION="$OVERRIDE"
+          else
+            VERSION=$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' build/config.yml | head -n 1)
+          fi
+          if [ -z "$VERSION" ]; then
+            echo "::error::无法从 build/config.yml 读取版本号"
+            exit 1
+          fi
+          bump_patch() {
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$1"
+            echo "$MAJOR.$MINOR.$((PATCH + 1))"
+          }
+          # 兜底：版本 tag 已存在时自动递增 patch，避免重复发版失败
+          while git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; do
+            VERSION=$(bump_patch "$VERSION")
+          done
+          # 让 exe 的文件版本 / 产品版本与 Release 版本一致
+          sed -i "s/^  version: \"[0-9.]*\"/  version: \"$VERSION\"/" build/config.yml
+          sed -i "s/\"file_version\": \"[0-9.]*\"/\"file_version\": \"$VERSION\"/" build/windows/info.json
+          sed -i "s/\"ProductVersion\": \"[0-9.]*\"/\"ProductVersion\": \"$VERSION\"/" build/windows/info.json
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing v$VERSION from $GITHUB_SHA"
+
+      - name: Build Windows exe
+        shell: bash
+        env:
+          GOPROXY: https://proxy.golang.org,direct
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          wails3 build
+          test -f bin/weather-desktop-wails.exe
+          cp bin/weather-desktop-wails.exe "WeatherDesktop-$VERSION.exe"
+          ls -lh "WeatherDesktop-$VERSION.exe"
+
+      - name: Create tag & GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "WeatherDesktop-$VERSION.exe" \
+            --title "WeatherDesktop $TAG" \
+            --generate-notes \
+            --target "$GITHUB_SHA"
+          echo "Release $TAG created with WeatherDesktop-$VERSION.exe"
