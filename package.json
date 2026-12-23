@@ -1,0 +1,13 @@
+{
+  "name": "weather-desktop",
+  "version": "1.0.0",
+  "description": "根据所在地区实时天气为桌面营造小雨、中雨、大雨、雪等氛围效果",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}
