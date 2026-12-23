@@ -164,6 +164,12 @@
     };
   }
 
+  // 六角结晶概率：按尺寸等级平方衰减；大雪（s≈1）额外减少三成
+  function crystalChance(s) {
+    const heavy = Math.max(0, Math.min(1, (s - 0.54) / 0.46));
+    return 0.46 * (1 - 0.30 * heavy) * s * s;
+  }
+
   // 雪花按等级缩放：大雪为基准尺寸，小雪/中雪按同一比例缩小
   function spawnFlake(randomY) {
     const depth = 0.25 + Math.random() * 0.75;
@@ -180,7 +186,7 @@
       alpha: (0.32 + 0.55 * depth) * (0.82 + 0.18 * s),
       spin: (Math.random() - 0.5) * 0.9,
       angle: Math.random() * Math.PI * 2,
-      crystal: depth > 0.72 && Math.random() < 0.46 * s * s
+      crystal: depth > 0.72 && Math.random() < crystalChance(s)
     };
   }
 
