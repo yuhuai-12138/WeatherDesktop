@@ -381,8 +381,28 @@ func searchCity(query string) ([]map[string]any, error) {
 	return out, nil
 }
 
-// rainETA 返回未来 24 小时内第一场降雨距当前时刻的分钟数；无降雨预测返回 nil。
-// 时间字符串是 API 按 timezone=auto 给出的本地墙上时间，两端用同一格式解析后相减即可。
+func slotAmount(precips []any, i int) float64 {
+	if i < len(precips) {
+		return num(precips[i])
+	}
+	return 0
+}
+
+func slotProb(probs []any, i int) float64 {
+	if i < len(probs) {
+		return num(probs[i])
+	}
+	return 0
+}
+
+// rainETA describes the next precipitation event:
+//   - start  : not raining now, first rain within 24h (with its type)
+//   - change : raining now, when it turns into another kind of rain/snow
+//   - stop   : raining now, when it stops
+//   - steady : raining now with no change within 24h
+//
+// Times are the local wall-clock strings from timezone=auto, parsed in the
+// same format on both sides so a plain subtraction is enough.
 func rainETA(data map[string]any, currentTime string) any {
 	if len(currentTime) < 16 {
 		return nil
@@ -399,34 +419,73 @@ func rainETA(data map[string]any, currentTime string) any {
 	precips, _ := hourly["precipitation"].([]any)
 	probs, _ := hourly["precipitation_probability"].([]any)
 	codes, _ := hourly["weather_code"].([]any)
-	for i, tv := range times {
-		ts := str(tv)
+
+	minutes := func(i int) (int, bool) {
+		if i >= len(times) {
+			return 0, false
+		}
+		ts := str(times[i])
 		if len(ts) < 16 {
-			continue
+			return 0, false
 		}
 		t, err := time.Parse("2006-01-02T15:04", ts[:16])
 		if err != nil {
-			continue
+			return 0, false
 		}
 		d := t.Sub(cur)
 		if d < 0 || d > 24*time.Hour {
+			return 0, false
+		}
+		return int(d.Minutes()), true
+	}
+	raining := func(i int) bool {
+		a, p := slotAmount(precips, i), slotProb(probs, i)
+		return a > 0.05 || (p >= 60 && a > 0)
+	}
+
+	// Use the real-time observation to decide whether it is raining right now.
+	nowLabel := ""
+	if current, ok := data["current"].(map[string]any); ok {
+		code := int(num(current["weather_code"]))
+		amount := num(current["precipitation"])
+		if amount > 0.05 || (code >= 51 && code <= 99) {
+			if text, ok := wmoText[code]; ok && code >= 51 && code <= 99 {
+				nowLabel = text
+			} else {
+				nowLabel = rainLabel(-1, nil, amount)
+			}
+		}
+	}
+
+	if nowLabel != "" {
+		// It is raining: report the next change of rain type or the moment it stops.
+		for i := range times {
+			m, ok := minutes(i)
+			if !ok {
+				continue
+			}
+			if !raining(i) {
+				return map[string]any{"kind": "stop", "minutes": m, "from": nowLabel}
+			}
+			next := rainLabel(i, codes, slotAmount(precips, i))
+			if next != nowLabel {
+				return map[string]any{"kind": "change", "minutes": m, "from": nowLabel, "to": next}
+			}
+		}
+		return map[string]any{"kind": "steady", "from": nowLabel}
+	}
+
+	for i := range times {
+		m, ok := minutes(i)
+		if !ok || !raining(i) {
 			continue
 		}
-		amount := 0.0
-		if i < len(precips) {
-			amount = num(precips[i])
-		}
-		prob := 0.0
-		if i < len(probs) {
-			prob = num(probs[i])
-		}
-		if amount > 0.05 || (prob >= 60 && amount > 0) {
-			return map[string]any{
-				"minutes":     int(d.Minutes()),
-				"amount":      amount,
-				"probability": prob,
-				"label":       rainLabel(i, codes, amount),
-			}
+		return map[string]any{
+			"kind":        "start",
+			"minutes":     m,
+			"amount":      slotAmount(precips, i),
+			"probability": slotProb(probs, i),
+			"label":       rainLabel(i, codes, slotAmount(precips, i)),
 		}
 	}
 	return nil

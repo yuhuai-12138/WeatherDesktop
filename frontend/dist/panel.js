@@ -197,17 +197,20 @@
     $('weather-text').textContent = w.weatherText || '—';
     const t = w.time ? w.time.slice(11, 16) : '';
     $('update-time').textContent = `${t || '--:--'} 更新`;
-    // 未来 24 小时内首场降雨的预计时间；没有预测则整段留空（:empty 自动隐藏）
+    // 未下雨：预计多久后下什么雨；正在下雨：何时转成另一种雨或何时停
     let etaText = '';
-    if (w.rainETA && typeof w.rainETA.minutes === 'number') {
-      const m = w.rainETA.minutes;
-      const kind = w.rainETA.label || '雨';
-      const what = `下${kind}`;
-      if (m <= 0) etaText = ` · 正在${what}`;
-      else if (m < 60) etaText = ` · 预计 ${m} 分钟后${what}`;
-      else {
-        const h = Math.floor(m / 60), rest = m % 60;
-        etaText = rest >= 30 ? ` · 预计 ${h} 小时半后${what}` : ` · 预计 ${h} 小时后${what}`;
+    const eta = w.rainETA;
+    if (eta && typeof eta === 'object') {
+      const dur = (m) => m < 60 ? `${m} 分钟` :
+        (m % 60 >= 30 ? `${Math.floor(m / 60)} 小时半` : `${Math.floor(m / 60)} 小时`);
+      if (eta.kind === 'stop' && typeof eta.minutes === 'number') {
+        etaText = ` · 预计 ${dur(eta.minutes)}后雨停`;
+      } else if (eta.kind === 'change' && typeof eta.minutes === 'number') {
+        etaText = ` · 预计 ${dur(eta.minutes)}后转为${eta.to || '另一种雨'}`;
+      } else if (eta.kind === 'steady') {
+        etaText = ' · 24 小时内雨势不变';
+      } else if (eta.kind === 'start' && typeof eta.minutes === 'number') {
+        etaText = ` · 预计 ${dur(eta.minutes)}后下${eta.label || '雨'}`;
       }
     }
     $('rain-eta').textContent = etaText;
