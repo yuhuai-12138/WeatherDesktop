@@ -2,6 +2,8 @@
 
 根据**你所在地区的实时天气**，为 Windows 桌面营造匹配的雨、雪、雾、雷等氛围效果。雨幕与雪花铺在桌面上，鼠标完全穿透，不影响任何日常操作。
 
+> 📦 另有 **[Wails v3 轻量重构版](https://github.com/yuhuai-12138/WeatherDesktop/tree/wails-v3)**（`wails-v3` 分支 / [v2.0.0 Release](https://github.com/yuhuai-12138/WeatherDesktop/releases/tag/v2.0.0)）：Go + 系统 WebView2，单文件 exe 仅 12 MB。本 `main` 分支保留 Electron 初版。
+
 ![控制面板](previews/控制面板.png)
 
 | 大雨效果 | 落雪效果 |
