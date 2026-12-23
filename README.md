@@ -2,7 +2,7 @@
 
 根据**你所在地区的实时天气**，为 Windows 桌面营造匹配的雨、雪、雾、雷等氛围效果。雨幕与雪花铺在桌面上，鼠标完全穿透，不影响任何日常操作。
 
-> 这是 `wails-v3` 分支：用 **Wails v3 + 系统 WebView2** 对原 Electron 版（`main` 分支、v1.0.0）做的**轻量重构**。前端 HTML / CSS / JS（含 Canvas 粒子引擎）几乎原样复用，主进程由 Node.js 改为 Go。
+> 仓库**主分支为 `wails-v3`**：用 **Wails v3 + 系统 WebView2** 对原 Electron 版（`main` 分支、v1.0.0，仅作历史归档）做的**轻量重构**。前端 HTML / CSS / JS（含 Canvas 粒子引擎）几乎原样复用，主进程由 Node.js 改为 Go。
 
 ---
 
@@ -101,7 +101,7 @@ export GOPROXY="https://goproxy.cn,direct"
 ### 一键使用
 
 ```bash
-# 在 wails-v3 分支上完成功能修改后
+# 在主分支 wails-v3 上完成功能修改后
 ./scripts/release.sh "feat: 新增 XX 效果"
 ```
 
@@ -130,10 +130,10 @@ Windows PowerShell：
 
 细节：
 
-- 工作流使用 `GITHUB_TOKEN`（`contents: write`），不需要额外配置密钥；创建的 tag 不会再触发自身（触发条件限定为 `wails-v3` 分支）。
+- 工作流使用 `GITHUB_TOKEN`（`contents: write`），不需要额外配置密钥；创建的 tag 不会再触发自身（触发条件限定为主分支 `wails-v3`）。
 - 纯 Markdown 文档改动不会触发发版；修改 `.github/workflows/**` 或 `scripts/**` 本身会触发，用于验证自动化链路。
 - 也可以在 Actions 页面手动 **Run workflow**，并填入版本号覆盖（如 `2.1.0`）。
-- `main` 分支是冻结的 Electron 初版（v1.0.0），不参与自动发版。
+- **`wails-v3` 已是仓库默认分支（主分支）**；`main` 为冻结的 Electron 初版（v1.0.0）历史归档，不参与自动发版。
 
 查看进度：
 
