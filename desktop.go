@@ -18,7 +18,20 @@ var (
 	procSendMessageW  = user32DLL.NewProc("SendMessageW")
 	procSetParent     = user32DLL.NewProc("SetParent")
 	procGetSystemMetrics = user32DLL.NewProc("GetSystemMetrics")
+	procIsWindow      = user32DLL.NewProc("IsWindow")
 )
+
+// isWindow reports whether the native HWND still exists. Explorer restarts,
+// display changes, a power loss or a crashed WebView2 renderer can destroy the
+// overlay without terminating the Go process, leaving the app running with no
+// visible weather effect.
+func isWindow(hwnd unsafe.Pointer) bool {
+	if hwnd == nil {
+		return false
+	}
+	r, _, _ := procIsWindow.Call(uintptr(hwnd))
+	return r != 0
+}
 
 func primaryScreenSize() (int, int) {
 	w, _, _ := procGetSystemMetrics.Call(0) // SM_CXSCREEN

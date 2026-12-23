@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -17,42 +18,11 @@ func init() {
 	application.RegisterEvent[bool]("panel:visibility")
 }
 
-func main() {
-	store := newConfigStore()
-	cfg := store.get()
-
-	core := &Core{cfg: store}
-	showPanel := true
-	app := application.New(application.Options{
-		Name:        "WeatherDesktop",
-		Description: "根据所在地区实时天气为桌面营造雨雪氛围",
-		// Some Windows setups (notably sandboxed / managed environments) kill the
-		// WebView2 renderer at startup. The app only loads embedded local assets,
-		// so disabling the Chromium sandbox is safe here and avoids a blank window.
-		Windows: application.WindowsOptions{
-			AdditionalBrowserArgs: []string{"--no-sandbox"},
-		},
-		Services: []application.Service{
-			application.NewService(&AppService{core: core}),
-		},
-		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
-		},
-		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID: "com.yuhuai.weatherdesktop",
-			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
-				core.togglePanel(&showPanel)
-			},
-		},
-	})
-	core.app = app
-
-	// ScreenManager is populated after app.Run() starts; use Win32 metrics for
-	// the initial bounds, then sync multi-display layout from the main loop.
-	screenW, screenH := primaryScreenSize()
-	bounds := application.Rect{X: 0, Y: 0, Width: screenW, Height: screenH}
-
-	core.overlay = app.Window.NewWithOptions(application.WebviewWindowOptions{
+// newOverlayWindow creates the transparent, click-through weather layer. It is
+// also used by the watchdog to recreate the layer after Explorer or WebView2
+// destroys the native window.
+func newOverlayWindow(app *application.App, bounds application.Rect) application.Window {
+	return app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:              "overlay",
 		Title:             "WeatherDesktop Overlay",
 		X:                 bounds.X,
@@ -70,6 +40,65 @@ func main() {
 		},
 		URL: "/overlay.html",
 	})
+}
+
+func main() {
+	// A watchdog restart waits for the previous instance to release the
+	// single-instance lock before it starts up normally.
+	restarting := false
+	for _, a := range os.Args[1:] {
+		if a == "--watchdog-restart" {
+			restarting = true
+		}
+	}
+	if restarting {
+		time.Sleep(1 * time.Second)
+	}
+
+	store := newConfigStore()
+	cfg := store.get()
+
+	core := &Core{cfg: store}
+	showPanel := true
+
+	// A watchdog replacement must not be swallowed by the single-instance
+	// handshake (the old process may still be shutting down). Regular launches
+	// keep the single-instance behaviour that toggles the control panel.
+	var singleInstance *application.SingleInstanceOptions
+	if !restarting {
+		singleInstance = &application.SingleInstanceOptions{
+			UniqueID: "com.yuhuai.weatherdesktop",
+			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
+				core.togglePanel(&showPanel)
+			},
+		}
+	}
+
+	app := application.New(application.Options{
+		Name:        "WeatherDesktop",
+		Description: "根据所在地区实时天气为桌面营造雨雪氛围",
+		// Some Windows setups (notably sandboxed / managed environments) kill the
+		// WebView2 renderer at startup. The app only loads embedded local assets,
+		// so disabling the Chromium sandbox is safe here and avoids a blank window.
+		Windows: application.WindowsOptions{
+			AdditionalBrowserArgs: []string{"--no-sandbox"},
+		},
+		Services: []application.Service{
+			application.NewService(&AppService{core: core}),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		SingleInstance: singleInstance,
+	})
+	core.app = app
+
+	// ScreenManager is populated after app.Run() starts; use Win32 metrics for
+	// the initial bounds, then sync multi-display layout from the main loop.
+	screenW, screenH := primaryScreenSize()
+	bounds := application.Rect{X: 0, Y: 0, Width: screenW, Height: screenH}
+
+	core.overlay = newOverlayWindow(app, bounds)
 
 	panelW, panelH := 344, 748
 	panelX, panelY := screenW-panelW-24, 22
@@ -118,6 +147,7 @@ func main() {
 	}
 
 	core.startRefreshLoop()
+	core.startWatchdog()
 	go func() {
 		// Windows are created when app.Run() starts; apply visibility and
 		// desktop embedding only after their native handles exist.

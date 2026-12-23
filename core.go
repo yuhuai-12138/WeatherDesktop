@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"log"
+	"os"
+	"os/exec"
 	"sync"
 	"time"
 
@@ -246,6 +248,102 @@ func (c *Core) startRefreshLoop() {
 	}()
 }
 
+const watchdogInterval = 3 * time.Second
+
+// startWatchdog keeps the weather overlay alive. A power loss, an Explorer
+// restart, a display change or a crashed WebView2 renderer can destroy the
+// native window while the Go process keeps running, which makes every effect
+// silently disappear. Wails' Show() recreates the native window when its
+// implementation was destroyed, so we can heal in place without a restart.
+func (c *Core) startWatchdog() {
+	go func() {
+		ticker := time.NewTicker(watchdogInterval)
+		defer ticker.Stop()
+		failures := 0
+		for range ticker.C {
+			c.healPanelIfNeeded()
+			if c.overlay == nil || isWindow(c.overlay.NativeWindow()) {
+				failures = 0
+				continue
+			}
+			log.Printf("[watchdog] overlay window lost, recreating")
+			if c.healOverlay() {
+				log.Printf("[watchdog] overlay restored")
+				failures = 0
+				continue
+			}
+			failures++
+			if failures >= 2 {
+				log.Printf("[watchdog] recreation failed, restarting app")
+				c.restartApp()
+				return
+			}
+		}
+	}()
+}
+
+// healOverlay creates a fresh overlay window when the old one vanished and
+// re-applies the current layout and desktop embedding. Calling Show() on the
+// stale Wails window is not enough: its impl still points at the dead HWND.
+func (c *Core) healOverlay() bool {
+	if c.overlay == nil {
+		return false
+	}
+	c.app.Window.Remove(c.overlay.ID())
+	c.embeddedInDesktop = false
+	c.overlay = newOverlayWindow(c.app, c.overlayBounds())
+	c.overlay.Show()
+	c.applyDesktopOnly()
+	// The new frontend reads GetState() on load; re-emit shortly after so the
+	// effect is restored even if the initial event was missed.
+	go func() {
+		time.Sleep(1200 * time.Millisecond)
+		c.emit("config:updated", toMap(c.cfg.get()))
+		c.mu.Lock()
+		w := c.weather
+		c.mu.Unlock()
+		if w != nil {
+			c.emit("weather:updated", w)
+		}
+	}()
+	return isWindow(c.overlay.NativeWindow())
+}
+
+// healPanelIfNeeded restores the control panel when its native window died or
+// got hidden unexpectedly while the config still says it should be visible.
+func (c *Core) healPanelIfNeeded() {
+	if c.panel == nil || !c.cfg.get().PanelVisible {
+		return
+	}
+	if !isWindow(c.panel.NativeWindow()) {
+		log.Printf("[watchdog] panel window lost, recreating")
+		c.panel.Show()
+		return
+	}
+	if !c.panel.IsVisible() {
+		log.Printf("[watchdog] panel unexpectedly hidden, showing")
+		c.panel.Show()
+	}
+}
+
+// restartApp is the last resort when the WebView2 renderer is beyond repair.
+// The replacement process waits briefly for this one to release the single
+// instance lock before starting up normally.
+func (c *Core) restartApp() {
+	exe, err := os.Executable()
+	if err != nil {
+		log.Printf("[watchdog] resolve executable failed: %v", err)
+		return
+	}
+	cmd := exec.Command(exe, "--watchdog-restart")
+	if err := cmd.Start(); err != nil {
+		log.Printf("[watchdog] spawn replacement failed: %v", err)
+		return
+	}
+	go func() { _ = cmd.Wait() }()
+	c.app.Quit()
+}
+
 func (c *Core) bindPanelMove() {
 	if c.panel == nil {
 		return
@@ -310,6 +408,10 @@ func (c *Core) updateTray() {
 	}
 	menu.AddSeparator()
 	menu.Add("立即刷新天气").OnClick(func(_ *application.Context) { c.doRefreshWeather() })
+	menu.Add("重新载入桌面效果").OnClick(func(_ *application.Context) {
+		c.healOverlay()
+		c.doRefreshWeather()
+	})
 	menu.AddCheckbox("仅桌面显示（实验）", cfg.DesktopOnly).OnClick(func(ctx *application.Context) {
 		c.setConfig(map[string]any{"desktopOnly": ctx.IsChecked()})
 	})
