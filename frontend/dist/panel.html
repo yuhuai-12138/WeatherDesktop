@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>天气桌面 · 控制面板</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="panel">
+    <header class="topbar drag">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>天气桌面</span>
+        <span class="brand-sub">Weather Desktop</span>
+      </div>
+      <div class="top-actions no-drag">
+        <button id="btn-locate" class="icon-btn" title="自动定位我的地区">
+          <svg viewBox="0 0 24 24"><path d="M12 2L3 7v6c0 5 3.8 8.4 9 9 5.2-.6 9-4 9-9V7l-9-5z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button id="btn-refresh" class="icon-btn" title="立即刷新天气">
+          <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+        </button>
+        <button id="btn-hide" class="icon-btn" title="收起到托盘 (Ctrl+Shift+W 呼出)">
+          <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="scroll">
+      <section class="hero" id="hero">
+        <div class="hero-top">
+          <div>
+            <div class="loc-line">
+              <svg class="pin" viewBox="0 0 24 24"><path d="M12 21s7-6.3 7-11a7 7 0 1 0-14 0c0 4.7 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+              <span id="city">正在定位…</span>
+            </div>
+            <div class="weather-line"><span id="weather-text">获取天气中</span><span class="sep">·</span><span id="update-time">--:-- 更新</span></div>
+          </div>
+          <div class="weather-icon" id="weather-icon"></div>
+        </div>
+        <div class="temp-row">
+          <span class="temp" id="temp">--</span><span class="unit">°C</span>
+          <span class="feels" id="feels"></span>
+        </div>
+        <div class="metrics">
+          <div class="metric"><span class="m-label">湿度</span><span class="m-val" id="humidity">--</span></div>
+          <div class="metric"><span class="m-label">风速</span><span class="m-val" id="windspeed">--</span></div>
+          <div class="metric"><span class="m-label">降水</span><span class="m-val" id="precip">--</span></div>
+          <div class="metric"><span class="m-label">概率</span><span class="m-val" id="prob">--</span></div>
+        </div>
+        <div class="active-effect" id="active-effect">
+          <span class="pulse"></span>
+          <span id="active-effect-text">桌面氛围：准备中</span>
+        </div>
+      </section>
+
+      <section class="block">
+        <div class="block-title"><span>桌面效果</span><span class="hint" id="mode-hint">自动跟随实时天气</span></div>
+        <div class="mode-grid" id="mode-grid">
+          <button class="mode-btn active" data-mode="auto">自动</button>
+          <button class="mode-btn" data-mode="clear">晴朗</button>
+          <button class="mode-btn" data-mode="light">小雨</button>
+          <button class="mode-btn" data-mode="moderate">中雨</button>
+          <button class="mode-btn" data-mode="heavy">大雨</button>
+          <button class="mode-btn" data-mode="snow">落雪</button>
+          <button class="mode-btn" data-mode="storm">雷雨</button>
+          <button class="mode-btn" data-mode="fog">雾气</button>
+        </div>
+      </section>
+
+      <section class="block">
+        <div class="block-title"><span>切换地区</span><span class="hint">输入城市名搜索</span></div>
+        <div class="search-wrap">
+          <svg class="search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="city-search" type="text" placeholder="搜索城市，如 杭州 / 哈尔滨 / Tokyo" autocomplete="off" />
+        </div>
+        <div class="search-results" id="search-results"></div>
+      </section>
+
+      <section class="block sliders">
+        <div class="slider-row">
+          <div class="slider-head"><span>粒子密度</span><span class="val" id="val-density">100%</span></div>
+          <input id="density" type="range" min="0.2" max="2" step="0.05" value="1" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>风力度</span><span class="val" id="val-wind">100%</span></div>
+          <input id="wind" type="range" min="0" max="2.2" step="0.05" value="1" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>整体透明度</span><span class="val" id="val-opacity">100%</span></div>
+          <input id="opacity" type="range" min="0.15" max="1" step="0.05" value="1" />
+        </div>
+      </section>
+
+      <section class="block switches">
+        <label class="switch-row">
+          <div><div class="s-title">环境音效</div><div class="s-desc">合成雨声 / 风声，随天气变化</div></div>
+          <input type="checkbox" id="sound" /><span class="toggle"></span>
+        </label>
+        <label class="switch-row">
+          <div><div class="s-title">覆盖所有显示器</div><div class="s-desc">多屏时雨幕铺满全部屏幕</div></div>
+          <input type="checkbox" id="allDisplays" /><span class="toggle"></span>
+        </label>
+        <label class="switch-row">
+          <div><div class="s-title">仅桌面显示 <em>实验</em></div><div class="s-desc">嵌入桌面层，不覆盖应用窗口</div></div>
+          <input type="checkbox" id="desktopOnly" /><span class="toggle"></span>
+        </label>
+        <label class="switch-row">
+          <div><div class="s-title">开机自动启动</div><div class="s-desc">登录 Windows 后自动营造氛围</div></div>
+          <input type="checkbox" id="autoStart" /><span class="toggle"></span>
+        </label>
+      </section>
+
+      <footer class="footer">
+        <span id="status">每 10 分钟自动同步天气</span>
+        <button id="btn-quit" class="text-btn">退出程序</button>
+      </footer>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script type="module" src="./bridge.js"></script>
+  <script defer src="panel.js"></script>
+</body>
+</html>

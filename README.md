@@ -1,0 +1,245 @@
+# 天气桌面 · WeatherDesktop（Wails v3 轻量版）
+
+根据**你所在地区的实时天气**，为 Windows 桌面营造匹配的雨、雪、雾、雷等氛围效果。雨幕与雪花铺在桌面上，鼠标完全穿透，不影响任何日常操作。
+
+> 这是 `wails-v3` 分支：用 **Wails v3 + 系统 WebView2** 对原 Electron 版（`main` 分支、v1.0.0）做的**轻量重构**。前端 HTML / CSS / JS（含 Canvas 粒子引擎）几乎原样复用，主进程由 Node.js 改为 Go。
+
+---
+
+## 🪶 为什么要重构
+
+Electron 为了一个桌面特效打包了整个 Chromium，而本项目只用到「透明穿透窗口 + Canvas 2D + 托盘」。改用系统自带 WebView2 后：
+
+| 指标 | Electron 版 (v1.0.0) | Wails v3 版 (v2.0.0) |
+| --- | --- | --- |
+| 运行时 | 自带 Chromium + Node.js | 系统 WebView2 Runtime（Win11 自带） |
+| 单文件 exe 体积 | 106 MB（Portable）/ 116 MB（Setup） | **12 MB** |
+| 前端构建步骤 | 无 | 无（静态资源直接嵌入） |
+| 用户需安装 | 无（开发需 Node.js） | 无需安装任何运行时；开发需 Go 1.26+ |
+| 前端代码复用 | — | **约 95%**（`particles.js` / `panel.js` / `style.css` 原样保留） |
+| 常驻私有内存（实测双窗口 + 粒子） | ~397 MB | ~440 MB（含 7 个 WebView2 子进程） |
+
+> 结论：**分发体积缩小约 9 倍**，但 WebView2 与 Chromium 一样是多进程浏览器内核，内存占用处于同一量级。若追求极致内存，可考虑 Win32 分层窗口 + Direct2D 方案（需重写粒子引擎）。
+
+---
+
+## ✨ 主要特性
+
+- **真实天气驱动**：自动 IP 定位 → 解析中文城市名 → 拉取 Open-Meteo 实时天气，每 10 分钟自动同步一次
+- **丰富的天气氛围**：小雨、中雨、大雨、落雪、雷雨、雾气、晴朗，效果随天气码与降水量自动切换，也可在面板中手动预览
+- **桌面级融合**：全屏透明窗口 + `IgnoreMouseEvents`（底层 `WS_EX_LAYERED | WS_EX_TRANSPARENT`）+ 不抢焦点，不拦截点击、不出现在 Alt+Tab
+- **细腻的粒子表现**：分层雨线、玻璃水珠与滑落水痕、底部涟漪、景深雪花与六角结晶、薄积雪光晕、雾团、分叉闪电
+- **玻璃拟态控制面板**：城市搜索、效果切换、密度/风力/透明度调节、环境音效、多屏覆盖、仅桌面显示、开机自启
+- **托盘常驻 + 快捷键**：随时收起面板，从托盘或 `Ctrl + Shift + W` 呼出
+
+---
+
+## 🌦 天气与效果对照
+
+自动模式下，程序依据 [WMO 天气代码](https://open-meteo.com/en/docs) 与当前降水量（mm/h）映射桌面效果：
+
+| 桌面效果 | 触发天气 | WMO 代码 | 说明 |
+| --- | --- | --- | --- |
+| **晴朗** | 晴、多云、阴 | 0–3 | 无粒子 |
+| **雾气** | 雾、雾凇 | 45, 48 | 缓慢漂移的柔和雾团 |
+| **小雨** | 毛毛雨、小雨、小阵雨 | 51–57, 61, 80 | 稀疏细雨与少量玻璃水珠（基准密度 20%） |
+| **中雨** | 中雨、中阵雨、冻雨 | 63, 66, 81 | 中等密度雨幕与水花涟漪 |
+| **大雨** | 大雨、强阵雨、强冻雨，或降水量 ≥ 7.5 mm/h | 65, 67, 82 | 密集长雨线、风偏与浓雨雾（基准密度 170%，**不含落雷**） |
+| **落雪** | 小雪、中雪、大雪、米雪、阵雪 | 71–77, 85, 86 | 景深雪花、六角结晶、底部积雪光晕 |
+| **雷雨** | 雷阵雨、雷暴、冰雹 | 95, 96, 99 | 暴雨 + 随机分叉闪电与全屏闪光（**仅此模式落雷**） |
+
+> 滑块「粒子密度」为 100% 时，小雨的表现相当于原先 20% 密度，大雨相当于原先 170% 密度。
+
+---
+
+## 📦 运行程序
+
+前往 [Releases](https://github.com/yuhuai-12138/WeatherDesktop/releases) 下载 `v2.0.0` 的 `WeatherDesktop-2.0.0.exe`，双击即可运行。
+
+**环境要求**：Windows 10 / 11 且已安装 **WebView2 Runtime**（Windows 11 与较新的 Windows 10 默认自带；若缺失，可从微软官网下载 Evergreen Bootstrapper）。不需要 Node.js，也不需要 Go。
+
+> 程序未做代码签名，首次运行时 Windows SmartScreen 可能提示「未知发布者」，点击「更多信息 → 仍要运行」即可。
+
+---
+
+## 🚀 从源码构建
+
+### 环境要求
+
+- [Go](https://go.dev/dl/) 1.26+（含 CGO 可用的 C 编译器，Wails v3 Windows 依赖）
+- Wails v3 CLI：`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0-nightly.20261216`
+- 系统 WebView2 Runtime
+
+### 构建命令
+
+```bash
+git clone -b wails-v3 ssh://git@ssh.github.com:443/yuhuai-12138/WeatherDesktop.git
+cd WeatherDesktop
+wails3 build
+```
+
+产物：`bin/weather-desktop-wails.exe`（约 12 MB，前端资源通过 `//go:embed` 直接嵌入 exe，无外部依赖文件）。
+
+本仓库**不使用 Vite / npm**：`build/Taskfile.yml` 中的 `build:frontend` 已改为静态资源模式，`frontend/dist/` 即最终前端，由 Wails 资源服务器直接提供。因此 `wails3 build` 不会触发前端依赖安装。
+
+### 国内网络加速
+
+```bash
+export GOPROXY="https://goproxy.cn,direct"
+```
+
+---
+
+## 🏗 技术栈与架构
+
+| 层级 | 技术 |
+| --- | --- |
+| 桌面框架 | **Wails v3**（Go 后端 + 系统 WebView2） |
+| 主进程逻辑 | Go 标准库（`net/http`、`encoding/json`、`embed`、`log/slog`）+ `golang.org/x/sys/windows` |
+| 前后端通信 | Wails 绑定服务（`AppService`）+ 类型化事件（`config:updated` / `weather:updated` / `panel:visibility`） |
+| 渲染 | 原生 HTML / CSS3（`backdrop-filter` 玻璃拟态）+ **Canvas 2D** 粒子引擎 + Web Audio API |
+| 窗口能力 | `BackgroundTypeTransparent`、`IgnoreMouseEvents`、`AlwaysOnTop`、`HiddenOnTaskbar`、系统托盘、全局快捷键、单实例锁、开机自启 |
+| 资源服务 | `application.AssetFileServerFS` + `//go:embed all:frontend/dist` |
+| 打包 | `wails3 build`（Go 链接 `-w -s -H windowsgui`，内嵌 `icon.ico` 与版本信息） |
+
+### 双窗口 + 服务架构
+
+```
+┌────────────────────── Go 主进程 ──────────────────────┐
+│ ConfigStore   Weather(autoLocate / refresh / WMO 映射)  │
+│ Core(窗口管理 / 托盘 / 事件 / 自启 / 桌面嵌入)          │
+│ AppService  ← Wails 绑定，供前端调用                    │
+└───────▲────────────────────────────▲──────────────────┘
+        │ Call.ByName / Events       │ Call.ByName / Events
+┌───────┴───────────┐        ┌──────┴──────────────────┐
+│ overlay.html      │        │ panel.html              │
+│ Canvas 2D 粒子层  │        │ 玻璃拟态控制面板       │
+│ 透明 + 鼠标穿透   │        │ 可拖动 / 可收起         │
+└───────────────────┘        └─────────────────────────┘
+```
+
+`frontend/dist/bridge.js` 是一个**替换 Electron preload 的薄适配层**：把 `window.wd.*` 调用转成 `Call.ByName("main.AppService.X")`，把 `window.wd.on(...)` 转成 `Events.On(...)`。因此 `panel.js` 与 `particles.js` 无需任何修改即可复用。
+
+### 关于 `--no-sandbox`
+
+部分 Windows 环境（受托管 / 沙箱化 / 特定企业策略）会在启动时杀掉 WebView2 渲染进程，日志表现为：
+
+```
+webview2: process failed (kind=1); recovery attempt 1 of 3
+```
+
+此时窗口只剩纯黑背景。本项目只加载**内嵌的本地静态资源**，不导航到任何外部网页，因此在 `application.Options.Windows.AdditionalBrowserArgs` 加入 `--no-sandbox` 规避该问题，是安全且必要的。若你的环境 WebView2 正常，可以移除该参数。
+
+> 不要换成 `--single-process`：实测在双窗口场景下会导致面板窗口不渲染。
+
+---
+
+## 📁 项目结构
+
+```
+weather-desktop-wails/
+├── main.go                  # 入口：App 配置、双窗口、托盘、快捷键、启动时序
+├── core.go                  # 状态中心：配置补丁、天气刷新、托盘菜单、事件广播
+├── service.go               # AppService：暴露给前端的 Wails 绑定方法
+├── config.go                # ConfigStore：%APPDATA%/weather-desktop/config.json
+├── weather.go              # IP 定位、地理编码、Open-Meteo、WMO 天气码映射
+├── desktop.go              # Win32 互操作：屏幕尺寸、WorkerW 桌面嵌入
+├── go.mod / go.sum
+├── build/
+│   ├── config.yml           # 产品元信息（版本 2.0.0）
+│   ├── Taskfile.yml          # 前端构建任务（静态模式）
+│   └── windows/              # icon.ico、info.json、manifest、Taskfile
+├── frontend/dist/            # 最终前端（go:embed 嵌入）
+│   ├── index.html            # 资源服务器根路径占位
+│   ├── overlay.html          # 全屏透明粒子层
+│   ├── particles.js         # Canvas 2D 粒子引擎（雨/雪/雾/闪电/水珠）
+│   ├── panel.html           # 控制面板结构
+│   ├── panel.js              # 面板交互、天气展示、Web Audio 环境音
+│   ├── style.css             # 玻璃拟态样式
+│   ├── bridge.js             # window.wd → Wails Call/Events 适配层
+│   ├── runtime.js           # wails3 generate runtime 产物
+│   └── icon.png              # 托盘图标
+└── Taskfile.yml             # wails3 task 入口
+```
+
+---
+
+## 🎛 使用说明
+
+### 控制面板
+
+| 区域 | 功能 |
+| --- | --- |
+| 顶部工具栏 | 自动定位当前地区、立即刷新天气、收起到托盘 |
+| 天气主卡 | 城市、温度、体感、湿度、风速、降水量、降水概率与当前生效的桌面氛围 |
+| 桌面效果 | 八选一：自动 / 晴朗 / 小雨 / 中雨 / 大雨 / 落雪 / 雷雨 / 雾气 |
+| 切换地区 | 输入城市名搜索（支持中文与英文），点击结果切换并保存 |
+| 粒子密度 | 0.2× – 2.0×，控制雨滴、雪花与玻璃水珠数量 |
+| 风力度 | 0× – 2.2×，控制雨雪的横向飘移角度 |
+| 整体透明度 | 0.15 – 1.0 |
+| 环境音效 | Web Audio 实时合成雨声/风声（无外部音频文件） |
+| 覆盖所有显示器 | 多屏环境下将雨幕铺满全部屏幕 |
+| 仅桌面显示（实验） | 将粒子窗口嵌入 Windows 桌面 WorkerW 层，只在桌面可见 |
+| 开机自动启动 | 通过 Wails Autostart 插件设置登录项 |
+
+### 托盘与快捷键
+
+- **托盘图标**：显示/隐藏面板、快速切换效果、刷新天气、仅桌面显示、开机自启、退出
+- **`Ctrl + Shift + W`**：呼出 / 收起控制面板
+
+---
+
+## ⚙️ 配置与隐私
+
+配置保存在 `%APPDATA%\weather-desktop\config.json`（与 Electron 版**完全兼容**，可直接沿用）：
+
+```json
+{
+  "location": { "name": "江西 · 南昌市", "lat": 28.6742, "lon": 115.91, "auto": true },
+  "mode": "auto",
+  "density": 1,
+  "wind": 1,
+  "opacity": 1,
+  "sound": false,
+  "allDisplays": false,
+  "desktopOnly": false,
+  "autoStart": false,
+  "panelVisible": true,
+  "panelPos": { "x": 852, "y": 243, "width": 344, "height": 748 }
+}
+```
+
+**数据来源与隐私**：定位使用 `ipapi.co` / BigDataCloud，中文城市名解析与实时天气使用 Open-Meteo（无需 API Key）。程序不要求登录、不上传个人文件、不收集遥测数据。
+
+---
+
+## 🎨 自定义
+
+- **调整各效果密度**：编辑 `frontend/dist/particles.js` 顶部的 `EFFECTS` 表，`rain` / `snow` / `bead` / `fog` 分别对应雨线、雪花、玻璃水珠、雾气系数，`storm: true` 表示开启落雷。
+- **调整雨滴/雪花外观**：修改 `spawnDrop()`、`spawnFlake()` 及对应的 sprite 预渲染函数。
+- **修改面板配色**：编辑 `frontend/dist/style.css` 中的 `:root` 变量与 `.hero.eff-*` 渐变。
+- **新增后端能力**：在 `service.go` 的 `AppService` 上加方法，前端通过 `window.wd` 扩展调用；`wails3 generate bindings` 可重新生成类型化绑定。
+
+修改后执行 `wails3 build` 重新构建即可。
+
+---
+
+## ❓ 常见问题
+
+**Q：窗口是黑的 / 面板空白？**
+A：WebView2 渲染进程沙箱异常。确认 `main.go` 中保留了 `AdditionalBrowserArgs: []string{"--no-sandbox"}`，并已安装 WebView2 Runtime。
+
+**Q：为什么没有雨/雪？**
+A：默认「自动」模式跟随真实天气。当地天气为晴或多云时不会显示粒子；可在面板中手动预览。
+
+**Q：自动定位的城市不准确？**
+A：IP 定位只能定位到运营商大致区域。点击面板「切换地区」搜索城市，或点击左上角定位图标重新定位。
+
+**Q：全屏游戏时雨会盖在游戏画面上吗？**
+A：默认悬浮穿透模式会覆盖在所有窗口之上（但不影响操作）。若希望雨雪只出现在桌面，打开「仅桌面显示（实验）」。
+
+---
+
+## 📄 许可
+
+本项目仅供个人学习与桌面美化使用，天气数据由 [Open-Meteo](https://open-meteo.com/) 提供。

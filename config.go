@@ -1,0 +1,143 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+type Location struct {
+	Name    string  `json:"name"`
+	Lat     float64 `json:"lat"`
+	Lon     float64 `json:"lon"`
+	Admin1  string  `json:"admin1,omitempty"`
+	Country string  `json:"country,omitempty"`
+	Auto    bool    `json:"auto,omitempty"`
+}
+
+type PanelPos struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+type Config struct {
+	Location     *Location `json:"location"`
+	Mode         string    `json:"mode"`
+	Density      float64   `json:"density"`
+	Wind         float64   `json:"wind"`
+	Opacity      float64   `json:"opacity"`
+	Sound        bool      `json:"sound"`
+	DesktopOnly  bool      `json:"desktopOnly"`
+	AllDisplays  bool      `json:"allDisplays"`
+	AutoStart    bool      `json:"autoStart"`
+	PanelVisible bool      `json:"panelVisible"`
+	PanelPos     *PanelPos `json:"panelPos"`
+}
+
+func defaultConfig() Config {
+	return Config{
+		Mode:         "auto",
+		Density:      1.0,
+		Wind:         1.0,
+		Opacity:      1.0,
+		PanelVisible: true,
+	}
+}
+
+// ConfigStore keeps the same JSON file as the Electron version so existing
+// user settings carry over seamlessly.
+type ConfigStore struct {
+	mu   sync.Mutex
+	path string
+	data Config
+}
+
+func newConfigStore() *ConfigStore {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		dir = os.TempDir()
+	}
+	s := &ConfigStore{
+		path: filepath.Join(dir, "weather-desktop", "config.json"),
+		data: defaultConfig(),
+	}
+	s.load()
+	return s
+}
+
+func (s *ConfigStore) load() {
+	raw, err := os.ReadFile(s.path)
+	if err != nil {
+		return
+	}
+	var cfg Config
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return
+	}
+	def := defaultConfig()
+	if cfg.Mode == "" {
+		cfg.Mode = def.Mode
+	}
+	if cfg.Density == 0 {
+		cfg.Density = def.Density
+	}
+	if cfg.Wind == 0 {
+		cfg.Wind = def.Wind
+	}
+	if cfg.Opacity == 0 {
+		cfg.Opacity = def.Opacity
+	}
+	s.data = cfg
+}
+
+func (s *ConfigStore) get() Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data
+}
+
+func (s *ConfigStore) set(patch map[string]any) Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	raw, err := json.Marshal(s.data)
+	if err == nil {
+		var m map[string]any
+		if json.Unmarshal(raw, &m) == nil {
+			for k, v := range patch {
+				if v == nil {
+					delete(m, k)
+				} else {
+					m[k] = v
+				}
+			}
+			if merged, err := json.Marshal(m); err == nil {
+				var cfg Config
+				if json.Unmarshal(merged, &cfg) == nil {
+					s.data = cfg
+				}
+			}
+		}
+	}
+	_ = s.saveLocked()
+	return s.data
+}
+
+func (s *ConfigStore) saveLocked() error {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(s.data, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(s.path, raw, 0o644)
+}
+
+func (s *ConfigStore) save() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.saveLocked()
+}

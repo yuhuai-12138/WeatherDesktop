@@ -1,0 +1,327 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var httpClient = &http.Client{Timeout: 12 * time.Second}
+
+func fetchJSON(target string, out any) error {
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "WeatherDesktop/1.0")
+	req.Header.Set("Accept", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(body, out)
+}
+
+var wmoText = map[int]string{
+	0: "晴", 1: "大部晴朗", 2: "多云", 3: "阴",
+	45: "雾", 48: "雾凇",
+	51: "毛毛雨", 53: "小毛雨", 55: "浓毛雨",
+	56: "冻毛毛雨", 57: "强冻毛毛雨",
+	61: "小雨", 63: "中雨", 65: "大雨",
+	66: "冻雨", 67: "强冻雨",
+	71: "小雪", 73: "中雪", 75: "大雪", 77: "米雪",
+	80: "小阵雨", 81: "中阵雨", 82: "强阵雨",
+	85: "小阵雪", 86: "强阵雪",
+	95: "雷阵雨", 96: "雷阵雨伴冰雹", 99: "强雷暴伴冰雹",
+}
+
+var effectLabel = map[string]string{
+	"clear": "晴朗", "fog": "雾气", "light": "小雨", "moderate": "中雨",
+	"heavy": "大雨", "snow": "落雪", "storm": "雷雨",
+}
+
+func num(v any) float64 {
+	if f, ok := v.(float64); ok {
+		return f
+	}
+	return 0
+}
+
+func str(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+func containsInt(list []int, v int) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func mapWeatherToEffect(current map[string]any) map[string]any {
+	code := int(num(current["weather_code"]))
+	precip := num(current["precipitation"])
+	effect := "clear"
+	intensity := 0.0
+
+	switch {
+	case containsInt([]int{95, 96, 99}, code):
+		effect, intensity = "storm", 1
+	case containsInt([]int{71, 73, 75, 77, 85, 86}, code):
+		effect = "snow"
+		if code == 75 || code == 86 {
+			intensity = 1
+		} else if code == 73 {
+			intensity = 0.78
+		} else {
+			intensity = 0.58
+		}
+	case containsInt([]int{51, 53, 55, 56, 57}, code):
+		effect = "light"
+		idx := []int{51, 53, 55, 56, 57}
+		for i, c := range idx {
+			if c == code {
+				intensity = 0.32 + float64(i%3)*0.1
+				break
+			}
+		}
+	case containsInt([]int{61, 63, 65, 66, 67, 80, 81, 82}, code):
+		fallback := 1.2
+		if containsInt([]int{65, 82, 67}, code) {
+			fallback = 10
+		} else if containsInt([]int{63, 81, 66}, code) {
+			fallback = 4
+		}
+		mmh := precip
+		if mmh <= 0 {
+			mmh = fallback
+		}
+		if mmh >= 7.5 || containsInt([]int{65, 82, 67}, code) {
+			effect = "heavy"
+		} else if mmh >= 2.5 || containsInt([]int{63, 81, 66}, code) {
+			effect = "moderate"
+		} else {
+			effect = "light"
+		}
+		intensity = math.Min(1, math.Max(0.35, mmh/9))
+	case containsInt([]int{45, 48}, code):
+		effect, intensity = "fog", 0.65
+	}
+
+	text, ok := wmoText[code]
+	if !ok {
+		text = "未知天气"
+	}
+	return map[string]any{
+		"effect":      effect,
+		"intensity":   intensity,
+		"effectLabel": effectLabel[effect],
+		"weatherText": text,
+		"code":        code,
+	}
+}
+
+func hasCJK(s string) bool {
+	for _, r := range s {
+		if r >= 0x4e00 && r <= 0x9fff {
+			return true
+		}
+	}
+	return false
+}
+
+func autoLocate() (Location, error) {
+	var geo map[string]any
+	if err := fetchJSON("http://ip-api.com/json/?lang=zh-CN", &geo); err != nil {
+		return Location{}, fmt.Errorf("无法自动定位：%w", err)
+	}
+	if str(geo["status"]) != "success" {
+		return Location{}, fmt.Errorf("无法自动定位：%s", str(geo["message"]))
+	}
+	lat, lon := num(geo["lat"]), num(geo["lon"])
+	region, city := str(geo["regionName"]), str(geo["city"])
+	name := strings.Join(nonEmpty(region, city), " · ")
+	if name == "" {
+		name = str(geo["country"])
+	}
+	if name == "" {
+		name = "当前位置"
+	}
+
+	dist := func(r map[string]any) float64 {
+		return math.Hypot(num(r["latitude"])-lat, num(r["longitude"])-lon)
+	}
+	for _, q := range nonEmpty(city, region) {
+		u := "https://geocoding-api.open-meteo.com/v1/search?name=" + url.QueryEscape(q) +
+			"&count=20&language=zh&format=json"
+		var res map[string]any
+		if err := fetchJSON(u, &res); err != nil {
+			continue
+		}
+		results, _ := res["results"].([]any)
+		var best map[string]any
+		bestDist := math.MaxFloat64
+		for _, item := range results {
+			r, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if d := dist(r); d < 1.2 && d < bestDist {
+				best, bestDist = r, d
+			}
+		}
+		if best == nil {
+			continue
+		}
+		hitName, admin1, admin2 := str(best["name"]), str(best["admin1"]), str(best["admin2"])
+		cityName := hitName
+		if !hasCJK(cityName) && hasCJK(admin2) {
+			cityName = admin2
+		}
+		prov := ""
+		if hasCJK(admin1) {
+			prov = admin1
+		} else {
+			prov = region
+		}
+		parts := nonEmpty(prov, cityName)
+		seen := map[string]bool{}
+		uniq := []string{}
+		for _, p := range parts {
+			if !seen[p] {
+				seen[p] = true
+				uniq = append(uniq, p)
+			}
+		}
+		if len(uniq) > 0 {
+			name = strings.Join(uniq, " · ")
+		} else {
+			name = hitName
+		}
+		break
+	}
+
+	return Location{
+		Name: name, Lat: lat, Lon: lon,
+		Admin1: region, Country: str(geo["country"]), Auto: true,
+	}, nil
+}
+
+func nonEmpty(items ...string) []string {
+	out := []string{}
+	for _, s := range items {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func searchCity(query string) ([]map[string]any, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return []map[string]any{}, nil
+	}
+	u := "https://geocoding-api.open-meteo.com/v1/search?name=" + url.QueryEscape(q) +
+		"&count=8&language=zh&format=json"
+	var data map[string]any
+	if err := fetchJSON(u, &data); err != nil {
+		return nil, err
+	}
+	results, _ := data["results"].([]any)
+	out := make([]map[string]any, 0, len(results))
+	for _, item := range results {
+		r, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		country, admin1, name := str(r["country"]), str(r["admin1"]), str(r["name"])
+		seen := map[string]bool{}
+		parts := []string{}
+		for _, p := range nonEmpty(country, admin1, name) {
+			if !seen[p] {
+				seen[p] = true
+				parts = append(parts, p)
+			}
+		}
+		out = append(out, map[string]any{
+			"name":    name,
+			"admin1":  admin1,
+			"country": country,
+			"lat":     num(r["latitude"]),
+			"lon":     num(r["longitude"]),
+			"display": strings.Join(parts, " · "),
+		})
+	}
+	return out, nil
+}
+
+func refreshWeather(loc Location, previous map[string]any) (map[string]any, error) {
+	u := fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%v&longitude=%v"+
+		"&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,snowfall,"+
+		"weather_code,wind_speed_10m,wind_direction_10m,is_day,cloud_cover"+
+		"&hourly=precipitation_probability&forecast_days=1&timezone=auto", loc.Lat, loc.Lon)
+	var data map[string]any
+	if err := fetchJSON(u, &data); err != nil {
+		base := map[string]any{"effect": "clear", "intensity": 0, "effectLabel": "无效果", "weatherText": "天气获取失败"}
+		if previous != nil {
+			base = previous
+		}
+		base["location"] = loc
+		base["error"] = "天气更新失败：" + err.Error()
+		base["updatedAt"] = time.Now().UnixMilli()
+		return base, nil
+	}
+	current, _ := data["current"].(map[string]any)
+	if current == nil {
+		current = map[string]any{}
+	}
+	mapped := mapWeatherToEffect(current)
+	hourly, _ := data["hourly"].(map[string]any)
+	var precipProb any = nil
+	timeStr := str(current["time"])
+	if len(timeStr) >= 13 && timeStr[10] == 'T' {
+		if hour, err := strconv.Atoi(timeStr[11:13]); err == nil && hourly != nil {
+			if probs, ok := hourly["precipitation_probability"].([]any); ok && hour < len(probs) {
+				precipProb = num(probs[hour])
+			}
+		}
+	}
+	mapped["location"] = loc
+	mapped["temperature"] = current["temperature_2m"]
+	mapped["apparentTemperature"] = current["apparent_temperature"]
+	mapped["humidity"] = current["relative_humidity_2m"]
+	mapped["precipitation"] = current["precipitation"]
+	mapped["snowfall"] = current["snowfall"]
+	mapped["windSpeed"] = current["wind_speed_10m"]
+	mapped["windDirection"] = current["wind_direction_10m"]
+	mapped["cloudCover"] = current["cloud_cover"]
+	mapped["isDay"] = num(current["is_day"]) != 0
+	mapped["precipProb"] = precipProb
+	mapped["time"] = timeStr
+	mapped["updatedAt"] = time.Now().UnixMilli()
+	mapped["error"] = nil
+	return mapped, nil
+}
+
+var errNoLocation = errors.New("未设置地区")
