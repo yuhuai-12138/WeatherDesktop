@@ -39,14 +39,27 @@
 
 ---
 
-## 🚀 快速开始
+## 📦 下载可运行程序（推荐）
+
+前往 [Releases](https://github.com/yuhuai-12138/WeatherDesktop/releases/latest) 下载 Windows 64 位 exe：
+
+| 文件 | 说明 |
+| --- | --- |
+| `WeatherDesktop-1.0.0-Portable.exe` | **免安装单文件版**，双击即可运行，无需安装 Node.js 或任何依赖 |
+| `WeatherDesktop-1.0.0-Setup.exe` | 安装版，可自定义安装目录，自动创建桌面与开始菜单快捷方式 |
+
+> 程序未做代码签名，首次运行时 Windows SmartScreen 可能提示「未知发布者」，点击「更多信息 → 仍要运行」即可。
+
+---
+
+## 🚀 从源码运行 / 自行构建
 
 ### 环境要求
 
 - Windows 10 / 11
 - [Node.js](https://nodejs.org/) 18+（含 npm）
 
-### 安装与运行
+### 源码运行
 
 ```bash
 git clone ssh://git@ssh.github.com:443/yuhuai-12138/WeatherDesktop.git
@@ -58,6 +71,14 @@ npm start
 也可以直接双击项目根目录的 **`start.bat`**：若尚未安装依赖，它会自动执行 `npm install` 然后启动程序。
 
 > 若本机 `github.com:22` 端口可直连，也可以用 `git@github.com:yuhuai-12138/WeatherDesktop.git`；仓库的 `origin` 已默认指向 `ssh.github.com:443`，以便在 22 端口受限的网络下走 HTTPS 端口的 SSH。
+
+### 构建 exe
+
+```bash
+npm run dist
+```
+
+使用 electron-builder 生成 `dist/WeatherDesktop-1.0.0-Portable.exe` 与 `dist/WeatherDesktop-1.0.0-Setup.exe`。
 
 ---
 

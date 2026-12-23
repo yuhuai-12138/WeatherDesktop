@@ -413,7 +413,7 @@ async function setConfig(patch) {
   saveConfig();
 
   if ('autoStart' in patch) {
-    try { app.setLoginItemSettings({ openAtLogin: !!config.autoStart, args: [app.getAppPath()] }); }
+    try { app.setLoginItemSettings({ openAtLogin: !!config.autoStart, args: app.isPackaged ? [] : [app.getAppPath()] }); }
     catch (e) { console.warn('[autostart]', e.message); }
   }
   if ('allDisplays' in patch || ('desktopOnly' in patch && config.desktopOnly)) {
@@ -472,7 +472,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     loadConfig();
     setupIPC();
-    try { app.setLoginItemSettings({ openAtLogin: !!config.autoStart, args: [app.getAppPath()] }); } catch (_) {}
+    try { app.setLoginItemSettings({ openAtLogin: !!config.autoStart, args: app.isPackaged ? [] : [app.getAppPath()] }); } catch (_) {}
     createOverlay();
     createPanel();
     createTray();

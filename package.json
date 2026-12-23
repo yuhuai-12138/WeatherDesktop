@@ -5,9 +5,34 @@
   "main": "main.js",
   "private": true,
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "com.yuhuai.weatherdesktop",
+    "productName": "WeatherDesktop",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "package.json", "renderer/**/*", "assets/**/*"],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        { "target": "portable", "arch": ["x64"] },
+        { "target": "nsis", "arch": ["x64"] }
+      ]
+    },
+    "portable": {
+      "artifactName": "WeatherDesktop-${version}-Portable.exe"
+    },
+    "nsis": {
+      "artifactName": "WeatherDesktop-${version}-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   },
   "devDependencies": {
-    "electron": "45.8.2"
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0"
   }
 }
