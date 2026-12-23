@@ -20,9 +20,9 @@
     moderate:       { rain: 0.64,  snow: 0,    flake: 0,    fog: 0.22, bead: 0.55,  storm: false },
     heavy:          { rain: 1.70, snow: 0,    flake: 0,    fog: 0.44, bead: 1.445, storm: false },
     'snow-light':   { rain: 0,     snow: 0.56, flake: 0.34, fog: 0.11, bead: 0.04,  storm: false },
-    'snow-moderate':{ rain: 0,     snow: 0.95, flake: 0.54, fog: 0.18, bead: 0.06,  storm: false },
-    'snow-heavy':   { rain: 0,     snow: 1.60, flake: 1.00, fog: 0.26, bead: 0.10,  storm: false },
-    snow:           { rain: 0,     snow: 0.95, flake: 0.54, fog: 0.18, bead: 0.06,  storm: false }, // 兼容旧配置的「落雪」
+    'snow-moderate':{ rain: 0,     snow: 1.60, flake: 0.54, fog: 0.18, bead: 0.06,  storm: false }, // 100% ≈ 原大雪 100%
+    'snow-heavy':   { rain: 0,     snow: 2.40, flake: 1.00, fog: 0.26, bead: 0.10,  storm: false }, // 100% ≈ 原大雪 150%
+    snow:           { rain: 0,     snow: 1.60, flake: 0.54, fog: 0.18, bead: 0.06,  storm: false }, // 兼容旧配置的「落雪」
     storm:          { rain: 1.70, snow: 0,    flake: 0,    fog: 0.48, bead: 1.53,  storm: true  }
   };
 

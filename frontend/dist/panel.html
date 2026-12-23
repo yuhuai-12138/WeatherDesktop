@@ -15,7 +15,7 @@
       </div>
       <div class="top-actions no-drag">
         <button id="btn-locate" class="icon-btn" title="自动定位我的地区">
-          <svg viewBox="0 0 24 24"><path d="M12 2L3 7v6c0 5 3.8 8.4 9 9 5.2-.6 9-4 9-9V7l-9-5z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5"/></svg>
         </button>
         <button id="btn-refresh" class="icon-btn" title="立即刷新天气">
           <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
@@ -110,6 +110,10 @@
         <div class="slider-row">
           <div class="slider-head"><span>整体透明度</span><span class="val" id="val-opacity">100%</span></div>
           <input id="opacity" type="range" min="0.15" max="1" step="0.05" value="1" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>控制面板透明度</span><span class="val" id="val-panel-opacity">100%</span></div>
+          <input id="panelOpacity" type="range" min="0.2" max="1" step="0.05" value="1" />
         </div>
       </section>
 

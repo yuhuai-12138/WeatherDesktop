@@ -29,6 +29,7 @@ type Config struct {
 	Density      float64   `json:"density"`
 	Wind         float64   `json:"wind"`
 	Opacity      float64   `json:"opacity"`
+	PanelOpacity float64   `json:"panelOpacity"`
 	Sound        bool      `json:"sound"`
 	DesktopOnly  bool      `json:"desktopOnly"`
 	AllDisplays  bool      `json:"allDisplays"`
@@ -43,6 +44,7 @@ func defaultConfig() Config {
 		Density:      1.0,
 		Wind:         1.0,
 		Opacity:      1.0,
+		PanelOpacity: 1.0,
 		PanelVisible: true,
 	}
 }
@@ -89,6 +91,9 @@ func (s *ConfigStore) load() {
 	}
 	if cfg.Opacity == 0 {
 		cfg.Opacity = def.Opacity
+	}
+	if cfg.PanelOpacity == 0 {
+		cfg.PanelOpacity = def.PanelOpacity
 	}
 	s.data = cfg
 }

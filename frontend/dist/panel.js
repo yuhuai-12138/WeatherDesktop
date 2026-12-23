@@ -43,14 +43,32 @@
     return config.mode === 'auto' ? (weather ? weather.effect : 'clear') : config.mode;
   }
 
-  // ---------- 环境音效（Web Audio 合成，无外部音频） ----------
+  // 只调整面板玻璃本身的透明度，文字内容保持清晰可读
+  function applyPanelOpacity(v) {
+    const a = Math.max(0.2, Math.min(1, Number(v) || 1));
+    const p = document.querySelector('.panel');
+    if (!p) return;
+    p.style.background = `linear-gradient(158deg, rgba(24,38,58,${(0.90 * a).toFixed(3)}), rgba(13,22,36,${(0.93 * a).toFixed(3)}))`;
+    p.style.borderColor = `rgba(255,255,255,${(0.13 * a).toFixed(3)})`;
+    p.style.boxShadow = `0 24px 64px rgba(0,0,0,${(0.46 * a).toFixed(3)}), inset 0 1px 0 rgba(255,255,255,${(0.10 * a).toFixed(3)})`;
+    p.style.backdropFilter = `blur(${(28 * a).toFixed(1)}px) saturate(140%)`;
+  }
+
+  // ---------- 环境音效（Web Audio 实时合成，无外部音频、无风声） ----------
+  // 结构：持续雨幕（低通噪声）+ 细碎高频雨丝 + 随机单颗雨滴敲击脉冲 + 雷雨低频雷声。
+  // 不再使用低频 LFO 调制音量（原先的「呼啸风声」来源），晴 / 雾 / 雪保持安静。
   class Ambience {
-    constructor() { this.ctx = null; this.gain = null; this.filter = null; this.active = false; }
+    constructor() {
+      this.ctx = null; this.master = null; this.bed = null; this.bedFilter = null;
+      this.hiss = null; this.noise = null;
+      this.timer = null; this.thunderTimer = null;
+      this.active = false; this.rain = 0; this.storm = false;
+    }
     ensure() {
       if (this.ctx) return;
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AC();
-      const len = this.ctx.sampleRate * 4;
+      const len = Math.floor(this.ctx.sampleRate * 6);
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = buf.getChannelData(0);
       let b0 = 0, b1 = 0, b2 = 0;
@@ -61,32 +79,109 @@
         b2 = 0.57000 * b2 + white * 1.0526913;
         data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.14;
       }
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf; src.loop = true;
-      this.filter = this.ctx.createBiquadFilter();
-      this.filter.type = 'lowpass'; this.filter.frequency.value = 1400;
-      this.gain = this.ctx.createGain(); this.gain.gain.value = 0;
-      src.connect(this.filter).connect(this.gain).connect(this.ctx.destination);
-      src.start();
-      const lfo = this.ctx.createOscillator(); lfo.frequency.value = 0.08;
-      const lfoGain = this.ctx.createGain(); lfoGain.gain.value = 0.012;
-      lfo.connect(lfoGain).connect(this.gain.gain); lfo.start();
+      this.noise = buf;
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0;
+      this.master.connect(this.ctx.destination);
+
+      // 两层循环噪声用不同起始偏移，避免可听见的 loop 接缝
+      const bedSrc = this.ctx.createBufferSource();
+      bedSrc.buffer = buf; bedSrc.loop = true;
+      this.bedFilter = this.ctx.createBiquadFilter();
+      this.bedFilter.type = 'lowpass'; this.bedFilter.frequency.value = 1100;
+      this.bed = this.ctx.createGain(); this.bed.gain.value = 0;
+      bedSrc.connect(this.bedFilter).connect(this.bed).connect(this.master);
+      bedSrc.start(0, Math.random() * 5);
+
+      const hissSrc = this.ctx.createBufferSource();
+      hissSrc.buffer = buf; hissSrc.loop = true;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 3800;
+      this.hiss = this.ctx.createGain(); this.hiss.gain.value = 0;
+      hissSrc.connect(hp).connect(this.hiss).connect(this.master);
+      hissSrc.start(0, Math.random() * 5);
+    }
+    // 单颗雨滴打在玻璃上的短促敲击：带通噪声 + 快速衰减包络
+    drop(loud) {
+      const c = this.ctx, t = c.currentTime;
+      const dur = 0.028 + Math.random() * 0.055;
+      const n = Math.max(1, Math.floor(c.sampleRate * dur));
+      const b = c.createBuffer(1, n, c.sampleRate);
+      const d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      const s = c.createBufferSource(); s.buffer = b;
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = 900 + Math.random() * 2600;
+      bp.Q.value = 0.8 + Math.random();
+      const g = c.createGain();
+      const amp = (loud ? 0.17 : 0.08) * (0.5 + Math.random() * 0.7);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(amp, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      s.connect(bp).connect(g).connect(this.master);
+      s.start(t); s.stop(t + dur + 0.01);
+    }
+    // 低频隆隆雷声：布朗噪声 + 由亮到闷的滤波扫频 + 慢包络
+    thunder() {
+      const c = this.ctx, t = c.currentTime;
+      const dur = 1.8 + Math.random() * 2.2;
+      const n = Math.floor(c.sampleRate * dur);
+      const b = c.createBuffer(1, n, c.sampleRate);
+      const d = b.getChannelData(0);
+      let lp = 0;
+      for (let i = 0; i < n; i++) {
+        lp = 0.985 * lp + (Math.random() * 2 - 1) * 0.06;
+        d[i] = lp;
+      }
+      const s = c.createBufferSource(); s.buffer = b;
+      const f = c.createBiquadFilter(); f.type = 'lowpass';
+      f.frequency.setValueAtTime(240, t);
+      f.frequency.exponentialRampToValueAtTime(70, t + dur);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.85, t + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      s.connect(f).connect(g).connect(this.master);
+      s.start(t); s.stop(t + dur + 0.02);
+    }
+    startLoop() {
+      if (this.timer) return;
+      this.timer = setInterval(() => {
+        if (!this.active || !this.ctx || this.ctx.state !== 'running' || this.rain <= 0.05) return;
+        let count = 0;
+        if (Math.random() < this.rain * 2.1) count = 1 + (Math.random() < this.rain * 1.1 ? 1 : 0);
+        for (let i = 0; i < count; i++) this.drop(this.rain > 0.6);
+      }, 90);
+      this.thunderTimer = setInterval(() => {
+        if (this.active && this.storm && this.ctx && this.ctx.state === 'running' && Math.random() < 0.55) this.thunder();
+      }, 5000);
+    }
+    stopLoop() {
+      clearInterval(this.timer); this.timer = null;
+      clearInterval(this.thunderTimer); this.thunderTimer = null;
     }
     sync() {
       if (!this.active || !this.ctx) return;
       const eff = currentEffect();
-      const vol = { clear: 0, fog: 0.015, light: 0.08, moderate: 0.14,
-        heavy: 0.23, storm: 0.27, snow: 0.045,
-        'snow-light': 0.028, 'snow-moderate': 0.045, 'snow-heavy': 0.075 }[eff] || 0.08;
-      const freq = eff.startsWith('snow') || eff === 'fog' ? 520
-        : (eff === 'heavy' || eff === 'storm' ? 2600 : 1500);
-      this.gain.gain.setTargetAtTime(vol * (config.opacity || 1), this.ctx.currentTime, 0.5);
-      this.filter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.5);
+      const t = this.ctx.currentTime;
+      this.rain = { clear: 0, fog: 0, 'snow-light': 0, 'snow-moderate': 0, 'snow-heavy': 0, snow: 0,
+        light: 0.22, moderate: 0.5, heavy: 0.85, storm: 1 }[eff] || 0;
+      this.storm = eff === 'storm';
+      const k = config.opacity || 1;
+      // 无雨时彻底静音，避免任何风声/呼啸底噪
+      this.master.gain.setTargetAtTime(this.rain > 0 ? 0.9 * k : 0, t, 0.4);
+      this.bed.gain.setTargetAtTime((0.05 + 0.20 * this.rain) * k, t, 0.6);
+      this.hiss.gain.setTargetAtTime((0.012 + 0.085 * this.rain) * k, t, 0.6);
+      this.bedFilter.frequency.setTargetAtTime(900 + 2600 * this.rain, t, 0.6);
     }
     set(on) {
       this.active = !!on;
-      if (on) { this.ensure(); this.ctx.resume(); this.sync(); }
-      else if (this.gain) this.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
+      if (on) {
+        this.ensure(); this.ctx.resume(); this.sync(); this.startLoop();
+      } else {
+        if (this.master && this.ctx) this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
+        this.stopLoop();
+      }
     }
   }
   const ambience = new Ambience();
@@ -121,9 +216,12 @@
     $('density').value = config.density;
     $('wind').value = config.wind;
     $('opacity').value = config.opacity;
+    $('panelOpacity').value = config.panelOpacity || 1;
     $('val-density').textContent = Math.round(config.density * 100) + '%';
     $('val-wind').textContent = Math.round(config.wind * 100) + '%';
     $('val-opacity').textContent = Math.round(config.opacity * 100) + '%';
+    $('val-panel-opacity').textContent = Math.round((config.panelOpacity || 1) * 100) + '%';
+    applyPanelOpacity(config.panelOpacity);
     ['sound', 'allDisplays', 'desktopOnly', 'autoStart'].forEach(k => {
       $(k).checked = !!config[k];
     });
@@ -145,10 +243,12 @@
       btn.addEventListener('click', () => update({ mode: btn.dataset.mode }));
     });
 
-    [['density', 'val-density'], ['wind', 'val-wind'], ['opacity', 'val-opacity']].forEach(([id, label]) => {
+    [['density', 'val-density'], ['wind', 'val-wind'], ['opacity', 'val-opacity'],
+      ['panelOpacity', 'val-panel-opacity']].forEach(([id, label]) => {
       $(id).addEventListener('input', e => {
         const v = parseFloat(e.target.value);
         $(label).textContent = Math.round(v * 100) + '%';
+        if (id === 'panelOpacity') applyPanelOpacity(v);
         window.wd.setConfig({ [id]: v }).then(c => { config = c; ambience.sync(); });
       });
     });
@@ -220,6 +320,6 @@
     renderConfig();
   });
   window.wd.on('config:updated', c => { config = c; renderConfig(); });
-  window.wd.on('weather:updated', w => { weather = w; renderWeather(); });
+  window.wd.on('weather:updated', w => { weather = w; renderWeather(); ambience.sync(); });
   bind();
 })();

@@ -154,23 +154,79 @@ func hasCJK(s string) bool {
 	return false
 }
 
+// ipFix 统一不同 IP 定位服务的字段差异
+type ipFix struct {
+	lat, lon     float64
+	region, city string
+	country      string
+}
+
+// 实测国内移动网络出口常被 ip-api.com 归到北京骨干节点（39.9/116.4），
+// 而 ipwho.is 能解析到真实地级市，因此作为首选定位源。
+func locateIPWhoIs() (ipFix, error) {
+	var d map[string]any
+	if err := fetchJSON("https://ipwho.is/", &d); err != nil {
+		return ipFix{}, err
+	}
+	if ok, _ := d["success"].(bool); !ok {
+		return ipFix{}, errors.New("ipwho.is 定位失败")
+	}
+	fix := ipFix{
+		lat: num(d["latitude"]), lon: num(d["longitude"]),
+		region: str(d["region"]), city: str(d["city"]),
+		country: str(d["country"]),
+	}
+	if fix.country == "China" || str(d["country_code"]) == "CN" {
+		fix.country = "中国"
+	}
+	return fix, nil
+}
+
+func locateIPAPI() (ipFix, error) {
+	var d map[string]any
+	if err := fetchJSON("http://ip-api.com/json/?lang=zh-CN", &d); err != nil {
+		return ipFix{}, err
+	}
+	if str(d["status"]) != "success" {
+		return ipFix{}, errors.New(str(d["message"]))
+	}
+	return ipFix{
+		lat: num(d["lat"]), lon: num(d["lon"]),
+		region: str(d["regionName"]), city: str(d["city"]),
+		country: str(d["country"]),
+	}, nil
+}
+
 func autoLocate() (Location, error) {
-	var geo map[string]any
-	if err := fetchJSON("http://ip-api.com/json/?lang=zh-CN", &geo); err != nil {
-		return Location{}, fmt.Errorf("无法自动定位：%w", err)
+	var fix ipFix
+	var errs []string
+	for _, probe := range []func() (ipFix, error){locateIPWhoIs, locateIPAPI} {
+		f, err := probe()
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		if f.lat == 0 || f.lon == 0 {
+			errs = append(errs, "定位服务未返回坐标")
+			continue
+		}
+		fix = f
+		break
 	}
-	if str(geo["status"]) != "success" {
-		return Location{}, fmt.Errorf("无法自动定位：%s", str(geo["message"]))
+	if fix.lat == 0 || fix.lon == 0 {
+		return Location{}, fmt.Errorf("无法自动定位：%s", strings.Join(errs, "；"))
 	}
-	lat, lon := num(geo["lat"]), num(geo["lon"])
-	region, city := str(geo["regionName"]), str(geo["city"])
+
+	lat, lon := fix.lat, fix.lon
+	region, city := fix.region, fix.city
 	name := strings.Join(nonEmpty(region, city), " · ")
 	if name == "" {
-		name = str(geo["country"])
+		name = fix.country
 	}
 	if name == "" {
 		name = "当前位置"
 	}
+	regionName := region
 
 	dist := func(r map[string]any) float64 {
 		return math.Hypot(num(r["latitude"])-lat, num(r["longitude"])-lon)
@@ -199,14 +255,13 @@ func autoLocate() (Location, error) {
 		}
 		hitName, admin1, admin2 := str(best["name"]), str(best["admin1"]), str(best["admin2"])
 		cityName := hitName
-		if !hasCJK(cityName) && hasCJK(admin2) {
+		if hasCJK(admin2) && (strings.HasSuffix(admin2, "市") || !hasCJK(cityName)) {
 			cityName = admin2
 		}
 		prov := ""
 		if hasCJK(admin1) {
 			prov = admin1
-		} else {
-			prov = region
+			regionName = admin1
 		}
 		parts := nonEmpty(prov, cityName)
 		seen := map[string]bool{}
@@ -222,12 +277,16 @@ func autoLocate() (Location, error) {
 		} else {
 			name = hitName
 		}
+		// 用命中的城市中心坐标请求天气，比运营商出口坐标更准确
+		if blat, blon := num(best["latitude"]), num(best["longitude"]); blat != 0 && blon != 0 {
+			lat, lon = blat, blon
+		}
 		break
 	}
 
 	return Location{
 		Name: name, Lat: lat, Lon: lon,
-		Admin1: region, Country: str(geo["country"]), Auto: true,
+		Admin1: regionName, Country: fix.country, Auto: true,
 	}, nil
 }
 
