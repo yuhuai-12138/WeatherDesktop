@@ -307,7 +307,7 @@
         let msg = null;
         if (k === 'desktopOnly') msg = e.target.checked ? '正在嵌入桌面层…' : '已恢复悬浮穿透模式';
         else if (k === 'sound') msg = e.target.checked ? '环境音效已开启' : '环境音效已关闭';
-        else if (k === 'halo') msg = e.target.checked ? '光晕效果已开启' : '光晕效果已关闭（多云效果同时关闭）';
+        else if (k === 'halo') msg = e.target.checked ? '镜头光晕已开启' : '镜头光晕已关闭（多云效果同时关闭）';
         update({ [k]: !!e.target.checked }, msg);
       });
     });

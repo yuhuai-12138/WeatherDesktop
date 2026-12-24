@@ -555,9 +555,61 @@
     return x * x * (3 - 2 * x);
   }
 
-  // 光晕效果：左上 / 右上角柔和的太阳（白天暖金）或月亮（夜间冷蓝）光晕。
-  // 多层径向辉光叠加模拟真实大气散射与镜头光晕；光源缓慢小幅晃动，
-  // 半径与亮度平滑呼吸变化；多云时云层飘过会让光晕时而变淡、时而完全消失。
+  // 柔焦椭圆鬼影（渐变边缘，无硬边）
+  function drawGhostOval(cx, cy, rx, ry, angle, color, alpha) {
+    haloCtx.save();
+    haloCtx.translate(cx, cy);
+    haloCtx.rotate(angle);
+    haloCtx.scale(1, ry / rx);
+    const g = haloCtx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    g.addColorStop(0, `rgba(${color},${alpha.toFixed(4)})`);
+    g.addColorStop(0.52, `rgba(${color},${(alpha * 0.72).toFixed(4)})`);
+    g.addColorStop(0.82, `rgba(${color},${(alpha * 0.34).toFixed(4)})`);
+    g.addColorStop(1, `rgba(${color},0)`);
+    haloCtx.fillStyle = g;
+    haloCtx.fillRect(-rx, -rx, rx * 2, rx * 2);
+    haloCtx.restore();
+  }
+
+  // 柔焦光圈（空心环，模拟镜头内部反射形成的大光环）
+  function drawGhostRing(cx, cy, r, color, alpha) {
+    const g = haloCtx.createRadialGradient(cx, cy, r * 0.58, cx, cy, r);
+    g.addColorStop(0, `rgba(${color},0)`);
+    g.addColorStop(0.45, `rgba(${color},${(alpha * 0.30).toFixed(4)})`);
+    g.addColorStop(0.76, `rgba(${color},${alpha.toFixed(4)})`);
+    g.addColorStop(0.92, `rgba(${color},${(alpha * 0.35).toFixed(4)})`);
+    g.addColorStop(1, `rgba(${color},0)`);
+    haloCtx.fillStyle = g;
+    haloCtx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+
+  // 柔焦多边形鬼影（镜头光圈叶片形状）
+  function drawGhostPoly(cx, cy, r, sides, angle, color, alpha) {
+    haloCtx.save();
+    haloCtx.translate(cx, cy);
+    haloCtx.rotate(angle);
+    haloCtx.shadowColor = `rgba(${color},${(alpha * 0.85).toFixed(4)})`;
+    haloCtx.shadowBlur = r * 0.35;
+    const g = haloCtx.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, `rgba(${color},${alpha.toFixed(4)})`);
+    g.addColorStop(0.70, `rgba(${color},${(alpha * 0.62).toFixed(4)})`);
+    g.addColorStop(1, `rgba(${color},${(alpha * 0.15).toFixed(4)})`);
+    haloCtx.fillStyle = g;
+    haloCtx.beginPath();
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2 + Math.PI / sides;
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      i ? haloCtx.lineTo(x, y) : haloCtx.moveTo(x, y);
+    }
+    haloCtx.closePath();
+    haloCtx.fill();
+    haloCtx.restore();
+  }
+
+  // 镜头光晕：左上 / 右上角太阳（白天暖金橙）或月亮（夜间冷蓝）直射镜头的效果。
+  // 包含大范围大气散射、白热核心、斜向细长光带、镜头光环，以及沿
+  // 「光源 → 屏幕中心」轴线分布的一串彩色鬼影光斑；光源小幅慢速晃动，
+  // 光晕整体大小与亮度平滑呼吸；多云时被云层时不时遮住乃至完全消失。
   function drawHalo() {
     const eff = currentEffect();
     if (!config.halo || (eff !== 'clear' && eff !== 'cloudy')) return;
@@ -569,23 +621,28 @@
     const visibility = eff === 'cloudy' ? cloudOcclusion(elapsed) : 1;
     if (visibility <= 0.002) return;
 
-    // 光源落在角落稍内侧，小幅慢速漂移（约 1% 短边，避免晃动过大）
-    const ox = (right ? W : 0) + (right ? -1 : 1) * minDim * 0.015
+    // 光源落在角落内侧，小幅慢速漂移（约 1% 短边，避免晃动过大）
+    const ox = (right ? W - minDim * 0.10 : minDim * 0.10)
       + Math.sin(elapsed * 0.17 + 0.4) * minDim * 0.009
       + Math.sin(elapsed * 0.29 + 1.8) * minDim * 0.003;
-    const oy = minDim * 0.015
+    const oy = minDim * 0.11
       + Math.sin(elapsed * 0.13 + 2.2) * minDim * 0.008
       + Math.sin(elapsed * 0.23 + 0.9) * minDim * 0.003;
 
     // 光晕大小缓慢变化（约 ±17%），亮度同步轻微呼吸
     const scale = 1 + 0.12 * Math.sin(elapsed * 0.21) + 0.05 * Math.sin(elapsed * 0.37 + 1.1);
     const breathe = (0.90 + 0.10 * Math.sin(elapsed * 0.26 + 0.6)) * visibility;
-    const R = minDim * 1.45 * scale;
+    const k = isDay ? 1 : 0.84;
 
     const c = isDay
-      ? { core: '255,250,236', inner: '255,225,166', mid: '255,197,126', outer: '246,176,104' }
-      : { core: '236,245,255', inner: '158,198,255', mid: '116,166,240', outer: '96,142,220' };
-    const k = isDay ? 1 : 0.78;
+      ? {
+          core: '255,252,244', halo: '255,172,176', inner: '255,188,170', mid: '255,130,84', outer: '234,132,54',
+          warm: '255,138,80', gold: '255,210,66', green: '218,228,104', cyan: '126,220,186'
+        }
+      : {
+          core: '248,251,255', halo: '178,198,255', inner: '196,216,255', mid: '132,164,248', outer: '88,126,214',
+          warm: '156,176,255', gold: '186,212,255', green: '154,236,230', cyan: '198,174,255'
+        };
 
     if (!haloCanvas) {
       haloCanvas = document.createElement('canvas');
@@ -598,41 +655,103 @@
     haloCtx.clearRect(0, 0, W, H);
     haloCtx.globalCompositeOperation = 'lighter';
 
-    const glow = (rad, stops) => {
-      const g = haloCtx.createRadialGradient(ox, oy, 0, ox, oy, rad);
+    const glow = (x, y, rad, stops) => {
+      const g = haloCtx.createRadialGradient(x, y, 0, x, y, rad);
       for (const [at, color] of stops) g.addColorStop(at, color);
       haloCtx.fillStyle = g;
-      haloCtx.fillRect(0, 0, W, H);
+      const x0 = Math.max(0, x - rad), y0 = Math.max(0, y - rad);
+      const x1 = Math.min(W, x + rad), y1 = Math.min(H, y + rad);
+      haloCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
     };
 
-    // 大范围大气散射：柔和底光，边缘自然衰减
-    glow(R, [
-      [0,    `rgba(${c.mid},${(0.14 * k * breathe).toFixed(4)})`],
-      [0.25, `rgba(${c.mid},${(0.09 * k * breathe).toFixed(4)})`],
-      [0.55, `rgba(${c.outer},${(0.035 * k * breathe).toFixed(4)})`],
+    // 大范围暖色大气散射：把角落附近染成柔和的琥珀色氛围，边缘自然衰减
+    const R = minDim * 1.60 * scale;
+    glow(ox, oy, R, [
+      [0,    `rgba(${c.mid},${(0.28 * k * breathe).toFixed(4)})`],
+      [0.22, `rgba(${c.outer},${(0.19 * k * breathe).toFixed(4)})`],
+      [0.52, `rgba(${c.outer},${(0.085 * k * breathe).toFixed(4)})`],
       [1,    `rgba(${c.outer},0)`]
     ]);
-    // 主体光晕：内白外暖的平滑过渡
-    glow(R * 0.50, [
-      [0,    `rgba(${c.core},${(0.22 * k * breathe).toFixed(4)})`],
-      [0.20, `rgba(${c.inner},${(0.16 * k * breathe).toFixed(4)})`],
-      [0.50, `rgba(${c.mid},${(0.07 * k * breathe).toFixed(4)})`],
+
+    // 光源 → 屏幕中心 的轴线，鬼影光斑与斜向光带都沿这条线排布
+    const dx = W * 0.5 - ox, dy = H * 0.5 - oy;
+    const axis = Math.atan2(dy, dx);
+    const ux = Math.cos(axis), uy = Math.sin(axis);
+
+    // 宽柔斜向光带 + 细亮光条（变形镜头眩光）
+    haloCtx.save();
+    haloCtx.translate(ox, oy);
+    haloCtx.rotate(axis);
+    const streak = minDim * 1.55 * scale;
+    const band = haloCtx.createLinearGradient(-streak * 0.35, 0, streak * 0.75, 0);
+    band.addColorStop(0, `rgba(${c.mid},0)`);
+    band.addColorStop(0.30, `rgba(${c.outer},${(0.085 * k * breathe).toFixed(4)})`);
+    band.addColorStop(0.45, `rgba(${c.inner},${(0.17 * k * breathe).toFixed(4)})`);
+    band.addColorStop(0.60, `rgba(${c.mid},${(0.08 * k * breathe).toFixed(4)})`);
+    band.addColorStop(1, `rgba(${c.mid},0)`);
+    haloCtx.fillStyle = band;
+    haloCtx.fillRect(-streak * 0.35, -minDim * 0.042, streak * 1.10, minDim * 0.084);
+    const thin = haloCtx.createLinearGradient(-streak * 0.42, 0, streak * 0.68, 0);
+    thin.addColorStop(0, `rgba(${c.inner},0)`);
+    thin.addColorStop(0.38, `rgba(${c.inner},${(0.14 * k * breathe).toFixed(4)})`);
+    thin.addColorStop(0.46, `rgba(${c.core},${(0.22 * k * breathe).toFixed(4)})`);
+    thin.addColorStop(0.58, `rgba(${c.mid},${(0.09 * k * breathe).toFixed(4)})`);
+    thin.addColorStop(1, `rgba(${c.mid},0)`);
+    haloCtx.fillStyle = thin;
+    haloCtx.fillRect(-streak * 0.42, -minDim * 0.004, streak * 1.10, minDim * 0.008);
+    haloCtx.restore();
+
+    // 一串彩色鬼影：位置随光源移动与呼吸，亮度有各自轻微起伏
+    const ghosts = [
+      { t: 0.34, r: 0.175, type: 'ring', color: c.warm,  a: 0.30 },
+      { t: 0.53, r: 0.056, type: 'oval', ratio: 0.58, color: c.green, a: 0.28 },
+      { t: 0.69, r: 0.044, type: 'poly', sides: 6, color: c.gold,  a: 0.28 },
+      { t: 0.88, r: 0.098, type: 'oval', ratio: 0.66, color: c.gold,  a: 0.34 },
+      { t: 1.08, r: 0.032, type: 'oval', ratio: 0.55, color: c.cyan,  a: 0.25 },
+      { t: 1.25, r: 0.042, type: 'poly', sides: 6, color: c.warm,  a: 0.24 },
+      { t: 1.45, r: 0.024, type: 'oval', ratio: 0.75, color: c.green, a: 0.20 }
+    ];
+    ghosts.forEach((g, i) => {
+      const dist = minDim * g.t * scale;
+      const gx = ox + ux * dist, gy = oy + uy * dist;
+      const alpha = g.a * k * breathe * (0.86 + 0.14 * Math.sin(elapsed * (0.25 + i * 0.04) + i * 1.7));
+      const r = minDim * g.r * scale;
+      if (g.type === 'ring') {
+        drawGhostRing(gx, gy, r, g.color, alpha);
+      } else if (g.type === 'poly') {
+        drawGhostPoly(gx, gy, r, g.sides, axis + Math.sin(elapsed * 0.08 + i) * 0.08, g.color, alpha);
+      } else {
+        drawGhostOval(gx, gy, r, r * g.ratio, axis - Math.PI * 0.12, g.color, alpha);
+      }
+    });
+
+    // 主体晕圈与镜头内反射光环
+    glow(ox, oy, minDim * 0.42 * scale, [
+      [0,    `rgba(${c.inner},${(0.36 * k * breathe).toFixed(4)})`],
+      [0.24, `rgba(${c.mid},${(0.24 * k * breathe).toFixed(4)})`],
+      [0.58, `rgba(${c.outer},${(0.09 * k * breathe).toFixed(4)})`],
       [1,    `rgba(${c.outer},0)`]
     ]);
-    // 光源核心：小而明亮的柔焦光斑
-    glow(R * 0.13, [
-      [0,    `rgba(${c.core},${(0.30 * k * breathe).toFixed(4)})`],
-      [0.35, `rgba(${c.core},${(0.13 * k * breathe).toFixed(4)})`],
+    const ringR = minDim * 0.29 * scale;
+    const ring = haloCtx.createRadialGradient(ox, oy, ringR * 0.70, ox, oy, ringR * 1.08);
+    ring.addColorStop(0, `rgba(${c.warm},0)`);
+    ring.addColorStop(0.55, `rgba(${c.warm},${(0.055 * k * breathe).toFixed(4)})`);
+    ring.addColorStop(1, `rgba(${c.warm},0)`);
+    haloCtx.fillStyle = ring;
+    haloCtx.fillRect(ox - ringR * 1.1, oy - ringR * 1.1, ringR * 2.2, ringR * 2.2);
+
+    // 白热核心：明亮小光点 + 粉白内晕 + 橙红柔焦晕
+    glow(ox, oy, minDim * 0.13 * scale, [
+      [0,    `rgba(${c.core},${(0.55 * k * breathe).toFixed(4)})`],
+      [0.16, `rgba(${c.halo},${(0.44 * k * breathe).toFixed(4)})`],
+      [0.44, `rgba(${c.mid},${(0.20 * k * breathe).toFixed(4)})`],
+      [1,    `rgba(${c.mid},0)`]
+    ]);
+    glow(ox, oy, minDim * 0.030 * scale, [
+      [0,    `rgba(${c.core},${(0.82 * k * breathe).toFixed(4)})`],
+      [0.45, `rgba(${c.core},${(0.48 * k * breathe).toFixed(4)})`],
       [1,    `rgba(${c.inner},0)`]
     ]);
-    // 极淡的镜头光环，增加光学层次
-    const ringR = R * 0.30;
-    const ring = haloCtx.createRadialGradient(ox, oy, ringR * 0.74, ox, oy, ringR * 1.08);
-    ring.addColorStop(0, `rgba(${c.inner},0)`);
-    ring.addColorStop(0.55, `rgba(${c.inner},${(0.018 * k * breathe).toFixed(4)})`);
-    ring.addColorStop(1, `rgba(${c.inner},0)`);
-    haloCtx.fillStyle = ring;
-    haloCtx.fillRect(0, 0, W, H);
 
     // 多云时飘过的云团切出柔和阴影，让遮挡更像真实的云层移动
     if (eff === 'cloudy') {
