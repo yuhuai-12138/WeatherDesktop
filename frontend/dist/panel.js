@@ -1,7 +1,7 @@
 /* 天气桌面 · 控制面板逻辑 */
 (() => {
   const $ = id => document.getElementById(id);
-  let config = null, weather = null;
+  let config = null, weather = null, lastSync = 0;
   let toastTimer = null, searchTimer = null;
 
   const MODE_LABEL = {
@@ -190,13 +190,40 @@
   const ambience = new Ambience();
 
   // ---------- render ----------
+  // lastWeatherFetch 是 Go 端最后一次成功同步的本机毫秒时间戳
+  function syncStamp(w) {
+    if (!w) return lastSync;
+    if (typeof w.lastWeatherFetch === 'number' && w.lastWeatherFetch > 0) return w.lastWeatherFetch;
+    if (!w.error && typeof w.updatedAt === 'number' && w.updatedAt > 0) return w.updatedAt;
+    return lastSync;
+  }
+
+  function fmtClock(ms) {
+    const d = new Date(ms);
+    return [d.getHours(), d.getMinutes(), d.getSeconds()]
+      .map(n => String(n).padStart(2, '0')).join(':');
+  }
+
+  function renderSyncStatus() {
+    const el = $('status');
+    if (!el) return;
+    if (!lastSync) { el.textContent = '每 5 分钟自动同步天气'; return; }
+    const left = Math.max(0, Math.ceil((lastSync + 5 * 60 * 1000 - Date.now()) / 1000));
+    if (left === 0) { el.textContent = '正在同步天气…'; return; }
+    const m = Math.floor(left / 60), s = left % 60;
+    el.textContent = `每 5 分钟自动同步 · 约 ${m} 分 ${String(s).padStart(2, '0')} 秒后刷新`;
+  }
+
   function renderWeather() {
     if (!weather) return;
     const w = weather;
     $('city').textContent = w.location ? w.location.name : '当前位置';
     $('weather-text').textContent = w.weatherText || '—';
-    const t = w.time ? w.time.slice(11, 16) : '';
-    $('update-time').textContent = `${t || '--:--'} 更新`;
+    // 显示本机实际同步时间（精确到秒），手动刷新与自动刷新都会改变它
+    const stamp = syncStamp(w);
+    if (stamp > 0) lastSync = stamp;
+    $('update-time').textContent = stamp > 0 ? `${fmtClock(stamp)} 更新` : '--:--:-- 更新';
+    renderSyncStatus();
     // 未下雨：预计多久后下什么雨；正在下雨：何时转成另一种雨或何时停
     let etaText = '';
     const eta = w.rainETA;
@@ -242,11 +269,11 @@
     $('val-opacity').textContent = Math.round(config.opacity * 100) + '%';
     $('val-panel-opacity').textContent = Math.round((config.panelOpacity || 1) * 100) + '%';
     applyPanelOpacity(config.panelOpacity);
-    ['sound', 'allDisplays', 'desktopOnly', 'autoStart', 'tyndall'].forEach(k => {
+    ['sound', 'allDisplays', 'desktopOnly', 'autoStart', 'halo'].forEach(k => {
       $(k).checked = !!config[k];
     });
     document.querySelectorAll('.corner-btn').forEach(b =>
-      b.classList.toggle('active', b.dataset.corner === (config.tyndallCorner || 'left')));
+      b.classList.toggle('active', b.dataset.corner === (config.haloCorner || 'left')));
     ambience.set(!!config.sound);
     renderWeather();
   }
@@ -275,18 +302,18 @@
       });
     });
 
-    ['sound', 'allDisplays', 'desktopOnly', 'autoStart', 'tyndall'].forEach(k => {
+    ['sound', 'allDisplays', 'desktopOnly', 'autoStart', 'halo'].forEach(k => {
       $(k).addEventListener('change', e => {
         let msg = null;
         if (k === 'desktopOnly') msg = e.target.checked ? '正在嵌入桌面层…' : '已恢复悬浮穿透模式';
         else if (k === 'sound') msg = e.target.checked ? '环境音效已开启' : '环境音效已关闭';
-        else if (k === 'tyndall') msg = e.target.checked ? '丁达尔效应已开启' : '丁达尔效应已关闭（多云效果同时关闭）';
+        else if (k === 'halo') msg = e.target.checked ? '光晕效果已开启' : '光晕效果已关闭（多云效果同时关闭）';
         update({ [k]: !!e.target.checked }, msg);
       });
     });
 
     document.querySelectorAll('.corner-btn').forEach(btn => {
-      btn.addEventListener('click', () => update({ tyndallCorner: btn.dataset.corner }));
+      btn.addEventListener('click', () => update({ haloCorner: btn.dataset.corner }));
     });
 
     $('btn-hide').addEventListener('click', () => window.wd.hidePanel());
@@ -342,11 +369,13 @@
     });
   }
 
-  window.wd.getState().then(({ config: c, weather: w }) => {
+  window.wd.getState().then(({ config: c, weather: w, lastWeatherFetch }) => {
     config = c; weather = w;
+    if (typeof lastWeatherFetch === 'number' && lastWeatherFetch > 0) lastSync = lastWeatherFetch;
     renderConfig();
   });
   window.wd.on('config:updated', c => { config = c; renderConfig(); });
   window.wd.on('weather:updated', w => { weather = w; renderWeather(); ambience.sync(); });
   bind();
+  setInterval(renderSyncStatus, 1000);
 })();

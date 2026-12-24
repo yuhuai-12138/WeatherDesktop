@@ -30,8 +30,8 @@ type Config struct {
 	Wind          float64   `json:"wind"`
 	Opacity       float64   `json:"opacity"`
 	PanelOpacity  float64   `json:"panelOpacity"`
-	Tyndall       bool      `json:"tyndall"`
-	TyndallCorner string    `json:"tyndallCorner"`
+	Halo          bool      `json:"halo"`
+	HaloCorner    string    `json:"haloCorner"`
 	Sound         bool      `json:"sound"`
 	DesktopOnly   bool      `json:"desktopOnly"`
 	AllDisplays   bool      `json:"allDisplays"`
@@ -47,8 +47,8 @@ func defaultConfig() Config {
 		Wind:          1.0,
 		Opacity:       1.0,
 		PanelOpacity:  1.0,
-		Tyndall:       true,
-		TyndallCorner: "left",
+		Halo:          true,
+		HaloCorner:    "left",
 		PanelVisible:  true,
 	}
 }
@@ -100,17 +100,25 @@ func (s *ConfigStore) load() {
 		cfg.PanelOpacity = def.PanelOpacity
 	}
 	// 布尔 / 字符串新字段：只有配置里显式写过才用配置值，否则给默认值
-	// （避免旧配置文件升级后 bool 零值把丁达尔效应默认关掉）。
+	// （避免旧配置文件升级后 bool 零值把光晕默认关掉）；旧版 tyndall / tyndallCorner 平滑迁移。
 	var keys map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &keys)
-	if _, ok := keys["tyndall"]; !ok {
-		cfg.Tyndall = def.Tyndall
+	if _, ok := keys["halo"]; !ok {
+		if legacy, ok := keys["tyndall"]; ok {
+			_ = json.Unmarshal(legacy, &cfg.Halo)
+		} else {
+			cfg.Halo = def.Halo
+		}
 	}
-	if _, ok := keys["tyndallCorner"]; !ok || cfg.TyndallCorner == "" {
-		cfg.TyndallCorner = def.TyndallCorner
+	if _, ok := keys["haloCorner"]; !ok {
+		if legacy, ok := keys["tyndallCorner"]; ok {
+			_ = json.Unmarshal(legacy, &cfg.HaloCorner)
+		} else {
+			cfg.HaloCorner = def.HaloCorner
+		}
 	}
-	if cfg.TyndallCorner != "right" {
-		cfg.TyndallCorner = "left"
+	if cfg.HaloCorner != "right" {
+		cfg.HaloCorner = "left"
 	}
 	s.data = cfg
 }

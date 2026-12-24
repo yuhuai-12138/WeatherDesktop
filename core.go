@@ -177,11 +177,13 @@ func (c *Core) doRefreshWeather() map[string]any {
 	if loc == nil {
 		found, err := autoLocate()
 		if err != nil {
+			c.mu.Lock()
+			last := c.lastWeatherFetch
 			state := map[string]any{
 				"error": err.Error(), "effect": "clear", "intensity": 0,
 				"effectLabel": "未定位", "weatherText": "未定位",
+				"lastWeatherFetch": last,
 			}
-			c.mu.Lock()
 			c.weather = state
 			c.mu.Unlock()
 			c.emit("weather:updated", state)
@@ -202,6 +204,8 @@ func (c *Core) doRefreshWeather() map[string]any {
 	if state["error"] == nil {
 		c.lastWeatherFetch = time.Now().UnixMilli()
 	}
+	// 把本机同步时间戳一并发给前端，手动刷新与自动刷新都会更新它
+	state["lastWeatherFetch"] = c.lastWeatherFetch
 	c.mu.Unlock()
 	c.emit("weather:updated", state)
 	c.updateTray()
@@ -243,12 +247,21 @@ func (c *Core) doSetLocation(loc map[string]any) (map[string]any, error) {
 	return w, nil
 }
 
+// startRefreshLoop keeps weather in sync every 5 minutes, measured from the
+// last successful fetch rather than from process startup. Manual refreshes
+// reset the countdown too, and a failed fetch or sleep/wake is retried
+// promptly instead of waiting a full interval.
 func (c *Core) startRefreshLoop() {
 	go func() {
-		ticker := time.NewTicker(refreshInterval)
+		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
-			c.doRefreshWeather()
+			c.mu.Lock()
+			last := c.lastWeatherFetch
+			c.mu.Unlock()
+			if last == 0 || time.Since(time.UnixMilli(last)) >= refreshInterval {
+				c.doRefreshWeather()
+			}
 		}
 	}()
 }

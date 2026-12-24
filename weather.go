@@ -129,7 +129,7 @@ func mapWeatherToEffect(current map[string]any) map[string]any {
 		}
 		intensity = math.Min(1, math.Max(0.35, mmh/9))
 	case containsInt([]int{2, 3}, code):
-		// 多云 / 阴：介于晴朗与雾气之间，配合丁达尔射线的云层遮挡
+		// 多云 / 阴：介于晴朗与雾气之间，配合角落光晕被云层偶尔遮住的效果
 		effect, intensity = "cloudy", 0.5
 	case containsInt([]int{45, 48}, code):
 		effect, intensity = "fog", 0.65

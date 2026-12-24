@@ -35,7 +35,7 @@
               <span id="city">正在定位…</span>
             </div>
             <div class="weather-line"><span id="weather-text">获取天气中</span><span id="rain-eta" class="rain-eta"></span></div>
-            <div class="update-line" id="update-time">--:-- 更新</div>
+            <div class="update-line" id="update-time">--:--:-- 更新</div>
           </div>
           <div class="weather-icon" id="weather-icon"></div>
         </div>
@@ -92,10 +92,10 @@
       </section>
 
       <section class="block">
-        <div class="block-title"><span>丁达尔效应</span><span class="hint">晴朗 / 多云时的角落体积光</span></div>
+        <div class="block-title"><span>光晕效果</span><span class="hint">晴朗 / 多云时的角落光晕</span></div>
         <label class="switch-row">
-          <div><div class="s-title">开启体积光</div><div class="s-desc">白天暖金、夜间冷蓝；关闭时多云效果一并关闭</div></div>
-          <input type="checkbox" id="tyndall" /><span class="toggle"></span>
+          <div><div class="s-title">开启光晕</div><div class="s-desc">白天暖金、夜间冷蓝，大小缓缓变化；多云时偶尔被云遮住，关闭时多云效果一并关闭</div></div>
+          <input type="checkbox" id="halo" /><span class="toggle"></span>
         </label>
         <div class="corner-row">
           <span class="corner-label">光源角落</span>
@@ -136,7 +136,7 @@
 
       <section class="block switches">
         <label class="switch-row">
-          <div><div class="s-title">环境音效</div><div class="s-desc">合成雨声 / 风声，随天气变化</div></div>
+          <div><div class="s-title">环境音效</div><div class="s-desc">合成雨声与雷声，随天气变化</div></div>
           <input type="checkbox" id="sound" /><span class="toggle"></span>
         </label>
         <label class="switch-row">

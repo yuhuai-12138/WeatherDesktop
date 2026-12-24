@@ -1,13 +1,13 @@
-/* 天气桌面 · Canvas 粒子引擎（雨 / 雪 / 雾 / 闪电 / 玻璃水珠） */
+/* 天气桌面 · Canvas 粒子引擎（雨 / 雪 / 雾 / 闪电 / 玻璃水珠 / 光晕） */
 (() => {
   const canvas = document.getElementById('scene');
   const ctx = canvas.getContext('2d', { alpha: true });
 
   let W = 0, H = 0, DPR = 1;
-  let config = { density: 1, wind: 1, opacity: 1, mode: 'auto', tyndall: true, tyndallCorner: 'left' };
+  let config = { density: 1, wind: 1, opacity: 1, mode: 'auto', halo: true, haloCorner: 'left' };
   let weather = null;
   let drops = [], flakes = [], beads = [], splashes = [], micro = [], rings = [], clouds = [];
-  let rays = [], shadeClouds = [], rayCanvas = null, rayCtx = null;
+  let haloClouds = [], haloCanvas = null, haloCtx = null;
   let bolt = null, flash = 0;
   let rainLv = 0, snowLv = 0, beadLv = 0, fogLv = 0, flakeScale = 1;
   let last = performance.now(), elapsed = 0;
@@ -16,7 +16,7 @@
   // snow：粒子密度系数，与雨共用同一基数，密度与下雨时同一量级
   const EFFECTS = {
     clear:          { rain: 0,     snow: 0,    flake: 0,    fog: 0.05, bead: 0,     storm: false },
-    // 多云介于晴朗与雾气之间，主体视觉是丁达尔射线被云影时不时遮住
+    // 多云介于晴朗与雾气之间，主体视觉是角落光晕被云层时不时完全遮住
     cloudy:         { rain: 0,     snow: 0,    flake: 0,    fog: 0.30, bead: 0,     storm: false },
     fog:            { rain: 0,     snow: 0,    flake: 0,    fog: 0.95, bead: 0.12,  storm: false },
     light:          { rain: 0.068, snow: 0,    flake: 0,    fog: 0.16, bead: 0.06,  storm: false },
@@ -114,32 +114,17 @@
     g.fillStyle = gr; g.fillRect(0, 0, s, s);
   });
 
-  // 丁达尔射线与云影的静态配置（ resize 时重建，逐帧状态由 elapsed 驱动 ）
-  function initRays() {
-    rays = [];
-    const n = 6; // 光线少一点，留出大片干净桌面
-    for (let i = 0; i < n; i++) {
-      rays.push({
-        p: (i + 0.5) / n + (Math.random() - 0.5) * 0.06,
-        w: 0.022 + Math.random() * 0.045,
-        alpha: 0.09 + Math.random() * 0.11,
-        // 每条光束独立的生命周期：渐现 → 稳定 → 逐渐变弱消失 → 重新亮起
-        dur: 7 + Math.random() * 8,
-        offset: Math.random(),
-        sway: 0.010 + Math.random() * 0.018,
-        freq: 0.35 + Math.random() * 0.5,
-        phase: Math.random() * Math.PI * 2
-      });
-    }
-    shadeClouds = [];
+  // 光晕与云层的静态配置（resize 时重建，逐帧状态由 elapsed 驱动）
+  function initHalo() {
+    haloClouds = [];
     for (let i = 0; i < 3; i++) {
-      shadeClouds.push({
+      haloClouds.push({
         p: Math.random(),
-        depth: 0.28 + Math.random() * 0.5,
-        speed: (Math.random() < 0.5 ? -1 : 1) * (0.006 + Math.random() * 0.014),
-        size: 0.10 + Math.random() * 0.10,
-        phase: Math.random() * Math.PI * 2,
-        freq: 0.18 + Math.random() * 0.3
+        depth: 0.18 + Math.random() * 0.58,
+        speed: (Math.random() < 0.5 ? -1 : 1) * (0.014 + Math.random() * 0.022),
+        size: 0.22 + Math.random() * 0.16,
+        strength: 0.32 + Math.random() * 0.28,
+        phase: Math.random() * Math.PI * 2
       });
     }
   }
@@ -160,8 +145,8 @@
         alpha: 0.35 + Math.random() * 0.4
       });
     }
-    initRays();
-    if (rayCanvas) { rayCanvas.width = W; rayCanvas.height = H; }
+    initHalo();
+    if (haloCanvas) { haloCanvas.width = W; haloCanvas.height = H; }
   }
 
   function currentEffect() {
@@ -171,8 +156,8 @@
   function targets() {
     const eff = currentEffect();
     let e = EFFECTS[eff] || EFFECTS.clear;
-    // 多云的视觉主体就是丁达尔射线：关闭体积光时多云效果一并关闭，退化为晴朗
-    if (eff === 'cloudy' && !config.tyndall) e = EFFECTS.clear;
+    // 多云的视觉主体就是角落光晕：关闭光晕时多云效果一并关闭，退化为晴朗
+    if (eff === 'cloudy' && !config.halo) e = EFFECTS.clear;
     const wi = (config.mode === 'auto' && weather) ? (weather.intensity || 0.7) : 1;
     const boost = 0.55 + 0.45 * wi;
     const base = Math.max(110, Math.min(460, (W * H) / 7200));
@@ -547,7 +532,7 @@
 
   function drawAmbient() {
     const eff = currentEffect();
-    // 晴朗 / 多云留给角落体积光，不叠冷色暗角
+    // 晴朗 / 多云留给角落光晕，不叠冷色暗角
     if (eff === 'clear' || eff === 'cloudy') return;
     const g = ctx.createRadialGradient(W / 2, H * 0.35, Math.min(W, H) * 0.25, W / 2, H / 2, Math.max(W, H) * 0.78);
     if (eff.startsWith('snow')) {
@@ -561,100 +546,115 @@
     ctx.fillRect(0, 0, W, H);
   }
 
-  // 光束亮度包络：平滑渐现 → 稳定 → 明显的逐渐变弱过程（smoothstep）
-  function rayEnvelope(p) {
-    if (p < 0.16) {
-      const x = p / 0.16;
-      return x * x * (3 - 2 * x);
-    }
-    if (p < 0.42) return 1;
-    const x = (p - 0.42) / 0.58;
-    const s = x * x * (3 - 2 * x);
-    return 1 - s;
+  // 多云时的云层遮挡包络：多组慢速正弦叠加，约三分之一时间光晕被完全遮住而消失
+  function cloudOcclusion(t) {
+    const wave = 0.55 * Math.sin(t * 0.18 + 0.7)
+               + 0.30 * Math.sin(t * 0.31 + 2.1)
+               + 0.15 * Math.sin(t * 0.12 + 4.2);
+    const x = Math.max(0, Math.min(1, (wave + 0.26) / 0.30));
+    return x * x * (3 - 2 * x);
   }
 
-  // 丁达尔效应：从左上 / 右上角辐射的体积光束（白天暖金、夜间冷蓝）。
-  // 每条光束有独立生命周期（渐现 → 渐弱消失）并轻微摆动、伸缩；
-  // 射线先画在离屏 canvas 上，多云时再用 destination-out 让飘过的云影
-  // 挖掉部分光束，形成「时不时有些位置被遮住」的效果，不会误伤雨/雪粒子。
-  function drawTyndall() {
+  // 光晕效果：左上 / 右上角柔和的太阳（白天暖金）或月亮（夜间冷蓝）光晕。
+  // 多层径向辉光叠加模拟真实大气散射与镜头光晕；光源缓慢小幅晃动，
+  // 半径与亮度平滑呼吸变化；多云时云层飘过会让光晕时而变淡、时而完全消失。
+  function drawHalo() {
     const eff = currentEffect();
-    if (!config.tyndall || (eff !== 'clear' && eff !== 'cloudy')) return;
+    if (!config.halo || (eff !== 'clear' && eff !== 'cloudy')) return;
 
     const isDay = (weather && typeof weather.isDay === 'boolean')
       ? weather.isDay : (new Date().getHours() >= 6 && new Date().getHours() < 18);
-    const rgb = isDay ? '255,226,170' : '126,176,255';
-    const right = config.tyndallCorner === 'right';
-    const ox = right ? W : 0, oy = 0;
-    const a0 = right ? Math.PI * 0.52 : 0.02;
-    const a1 = right ? Math.PI - 0.02 : Math.PI * 0.48;
-    const R = Math.hypot(W, H) * 0.95;
+    const right = config.haloCorner === 'right';
+    const minDim = Math.min(W, H);
+    const visibility = eff === 'cloudy' ? cloudOcclusion(elapsed) : 1;
+    if (visibility <= 0.002) return;
 
-    if (!rayCanvas) {
-      rayCanvas = document.createElement('canvas');
-      rayCtx = rayCanvas.getContext('2d');
+    // 光源落在角落稍内侧，小幅慢速漂移（约 1% 短边，避免晃动过大）
+    const ox = (right ? W : 0) + (right ? -1 : 1) * minDim * 0.015
+      + Math.sin(elapsed * 0.17 + 0.4) * minDim * 0.009
+      + Math.sin(elapsed * 0.29 + 1.8) * minDim * 0.003;
+    const oy = minDim * 0.015
+      + Math.sin(elapsed * 0.13 + 2.2) * minDim * 0.008
+      + Math.sin(elapsed * 0.23 + 0.9) * minDim * 0.003;
+
+    // 光晕大小缓慢变化（约 ±17%），亮度同步轻微呼吸
+    const scale = 1 + 0.12 * Math.sin(elapsed * 0.21) + 0.05 * Math.sin(elapsed * 0.37 + 1.1);
+    const breathe = (0.90 + 0.10 * Math.sin(elapsed * 0.26 + 0.6)) * visibility;
+    const R = minDim * 1.45 * scale;
+
+    const c = isDay
+      ? { core: '255,250,236', inner: '255,225,166', mid: '255,197,126', outer: '246,176,104' }
+      : { core: '236,245,255', inner: '158,198,255', mid: '116,166,240', outer: '96,142,220' };
+    const k = isDay ? 1 : 0.78;
+
+    if (!haloCanvas) {
+      haloCanvas = document.createElement('canvas');
+      haloCtx = haloCanvas.getContext('2d');
     }
-    if (rayCanvas.width !== W || rayCanvas.height !== H) {
-      rayCanvas.width = W; rayCanvas.height = H;
+    if (haloCanvas.width !== W || haloCanvas.height !== H) {
+      haloCanvas.width = W; haloCanvas.height = H;
     }
-    rayCtx.setTransform(1, 0, 0, 1, 0, 0);
-    rayCtx.clearRect(0, 0, W, H);
+    haloCtx.setTransform(1, 0, 0, 1, 0, 0);
+    haloCtx.clearRect(0, 0, W, H);
+    haloCtx.globalCompositeOperation = 'lighter';
 
-    // 光源处的柔和光晕，也跟随整体节奏轻微起伏
-    const haloPulse = 0.78 + 0.22 * Math.sin(elapsed * 0.21);
-    const halo = rayCtx.createRadialGradient(ox, oy, 0, ox, oy, Math.min(W, H) * 0.42);
-    halo.addColorStop(0, `rgba(${rgb},${(isDay ? 0.22 : 0.15) * haloPulse})`);
-    halo.addColorStop(0.42, `rgba(${rgb},0.05)`);
-    halo.addColorStop(1, `rgba(${rgb},0)`);
-    rayCtx.fillStyle = halo;
-    rayCtx.fillRect(0, 0, W, H);
+    const glow = (rad, stops) => {
+      const g = haloCtx.createRadialGradient(ox, oy, 0, ox, oy, rad);
+      for (const [at, color] of stops) g.addColorStop(at, color);
+      haloCtx.fillStyle = g;
+      haloCtx.fillRect(0, 0, W, H);
+    };
 
-    for (const r of rays) {
-      const cycle = (elapsed / r.dur + r.offset) % 1;
-      const fade = rayEnvelope(cycle);
-      if (fade <= 0.005) continue; // 变弱到消失后等待下一轮重新亮起
-      // 动态：角度轻微摆动、宽度呼吸、光束长度伸缩
-      const wobble = Math.sin(elapsed * r.freq + r.phase);
-      const ang = a0 + (a1 - a0) * r.p + wobble * r.sway;
-      const w = r.w * (0.82 + 0.18 * Math.sin(elapsed * r.freq * 0.7 + r.phase * 1.3));
-      const reach = R * (0.86 + 0.14 * Math.sin(elapsed * r.freq * 0.43 + r.phase));
-      const breathe = 0.82 + 0.18 * Math.sin(elapsed * r.freq * 1.6 + r.phase);
-      const a = r.alpha * fade * breathe;
-      const gr = rayCtx.createRadialGradient(ox, oy, reach * 0.02, ox, oy, reach);
-      // 沿光束向外也逐渐变弱
-      gr.addColorStop(0, `rgba(${rgb},${a})`);
-      gr.addColorStop(0.30, `rgba(${rgb},${a * 0.46})`);
-      gr.addColorStop(0.62, `rgba(${rgb},${a * 0.12})`);
-      gr.addColorStop(1, `rgba(${rgb},0)`);
-      rayCtx.fillStyle = gr;
-      rayCtx.beginPath();
-      rayCtx.moveTo(ox, oy);
-      rayCtx.arc(ox, oy, reach, ang - w, ang + w);
-      rayCtx.closePath();
-      rayCtx.fill();
-    }
+    // 大范围大气散射：柔和底光，边缘自然衰减
+    glow(R, [
+      [0,    `rgba(${c.mid},${(0.14 * k * breathe).toFixed(4)})`],
+      [0.25, `rgba(${c.mid},${(0.09 * k * breathe).toFixed(4)})`],
+      [0.55, `rgba(${c.outer},${(0.035 * k * breathe).toFixed(4)})`],
+      [1,    `rgba(${c.outer},0)`]
+    ]);
+    // 主体光晕：内白外暖的平滑过渡
+    glow(R * 0.50, [
+      [0,    `rgba(${c.core},${(0.22 * k * breathe).toFixed(4)})`],
+      [0.20, `rgba(${c.inner},${(0.16 * k * breathe).toFixed(4)})`],
+      [0.50, `rgba(${c.mid},${(0.07 * k * breathe).toFixed(4)})`],
+      [1,    `rgba(${c.outer},0)`]
+    ]);
+    // 光源核心：小而明亮的柔焦光斑
+    glow(R * 0.13, [
+      [0,    `rgba(${c.core},${(0.30 * k * breathe).toFixed(4)})`],
+      [0.35, `rgba(${c.core},${(0.13 * k * breathe).toFixed(4)})`],
+      [1,    `rgba(${c.inner},0)`]
+    ]);
+    // 极淡的镜头光环，增加光学层次
+    const ringR = R * 0.30;
+    const ring = haloCtx.createRadialGradient(ox, oy, ringR * 0.74, ox, oy, ringR * 1.08);
+    ring.addColorStop(0, `rgba(${c.inner},0)`);
+    ring.addColorStop(0.55, `rgba(${c.inner},${(0.018 * k * breathe).toFixed(4)})`);
+    ring.addColorStop(1, `rgba(${c.inner},0)`);
+    haloCtx.fillStyle = ring;
+    haloCtx.fillRect(0, 0, W, H);
 
+    // 多云时飘过的云团切出柔和阴影，让遮挡更像真实的云层移动
     if (eff === 'cloudy') {
-      rayCtx.globalCompositeOperation = 'destination-out';
-      for (const c of shadeClouds) {
-        let drift = (c.p + elapsed * c.speed) % 1;
+      haloCtx.globalCompositeOperation = 'destination-out';
+      const dir = right ? -1 : 1;
+      for (const cl of haloClouds) {
+        let drift = (cl.p + elapsed * cl.speed) % 1;
         if (drift < 0) drift += 1;
-        const ang = a0 + (a1 - a0) * drift;
-        const d = R * 0.9 * c.depth;
-        const cx = ox + Math.cos(ang) * d, cy = oy + Math.sin(ang) * d;
-        const rr = Math.min(W, H) * (0.16 + c.size);
-        // 强度缓慢起伏，让遮挡「时不时」出现
-        const strength = 0.42 + 0.52 * (0.5 + 0.5 * Math.sin(elapsed * c.freq + c.phase));
-        const g = rayCtx.createRadialGradient(cx, cy, 0, cx, cy, rr);
-        g.addColorStop(0, `rgba(0,0,0,${strength})`);
-        g.addColorStop(0.55, `rgba(0,0,0,${strength * 0.7})`);
+        const cx = (right ? W : 0) + dir * minDim * (0.05 + cl.depth * 0.72 + (drift - 0.5) * 0.55);
+        const cy = minDim * (0.02 + cl.depth * 0.52) + Math.sin(elapsed * 0.12 + cl.phase) * minDim * 0.03;
+        const rr = minDim * cl.size * (0.92 + 0.08 * Math.sin(elapsed * 0.15 + cl.phase));
+        const strength = cl.strength * (0.55 + 0.45 * (1 - visibility));
+        const g = haloCtx.createRadialGradient(cx, cy, 0, cx, cy, rr);
+        g.addColorStop(0, `rgba(0,0,0,${strength.toFixed(4)})`);
+        g.addColorStop(0.6, `rgba(0,0,0,${(strength * 0.55).toFixed(4)})`);
         g.addColorStop(1, 'rgba(0,0,0,0)');
-        rayCtx.fillStyle = g;
-        rayCtx.beginPath(); rayCtx.arc(cx, cy, rr, 0, 7); rayCtx.fill();
+        haloCtx.fillStyle = g;
+        haloCtx.beginPath(); haloCtx.arc(cx, cy, rr, 0, Math.PI * 2); haloCtx.fill();
       }
-      rayCtx.globalCompositeOperation = 'source-over';
+      haloCtx.globalCompositeOperation = 'source-over';
     }
-    ctx.drawImage(rayCanvas, 0, 0, W, H);
+    ctx.drawImage(haloCanvas, 0, 0, W, H);
   }
 
   function frame(now) {
@@ -669,7 +669,7 @@
     const windPx = 95 * t.wind * weatherWind;
 
     drawFog(dt, fogLv);
-    drawTyndall();
+    drawHalo();
     drawAmbient();
     if (drops.length) drawRain(dt, t, windPx);
     // 雨滴持续打在「玻璃」上：生成新水珠、冲击环与飞溅微滴
