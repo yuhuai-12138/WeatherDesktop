@@ -13,5 +13,6 @@ window.wd = {
   searchCity: (q) => invoke("SearchCity", q),
   setLocation: (loc) => invoke("SetLocation", loc),
   autoLocate: () => invoke("AutoLocate"),
+  resizePanel: (width, height) => invoke("ResizePanel", width, height),
   on: (channel, cb) => Events.On(channel, (event) => cb(event.data)),
 };

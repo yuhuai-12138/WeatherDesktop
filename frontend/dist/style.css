@@ -36,6 +36,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   cursor: move;
 }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; letter-spacing: .3px; }
+/* 中文在上、英文在下，左对齐 */
+.brand-text { display: flex; flex-direction: column; gap: 1px; line-height: 1.15; }
 .brand-dot {
   width: 9px; height: 9px; border-radius: 50%;
   background: linear-gradient(135deg, #8be0ff, #4c9bff);
@@ -52,6 +54,28 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .icon-btn svg { width: 16px; height: 16px; }
 #btn-refresh.spinning svg { animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- 面板形态：normal 完整 / collapsed 收起设置 / simple 只留天气卡 / mini 迷你图标 ---------- */
+.settings-zone { transition: opacity .25s; }
+body[data-mode="collapsed"] .settings-zone { display: none; }
+body[data-mode="simple"] .topbar,
+body[data-mode="simple"] .settings-zone { display: none; }
+body[data-mode="simple"] .scroll { padding: 12px; }
+body[data-mode="simple"] .hero { --wails-draggable: drag; cursor: move; }
+body[data-mode="mini"] .panel { display: none; }
+
+.mini-ball {
+  display: none;
+  width: 64px; height: 64px; border-radius: 50%;
+  background: linear-gradient(158deg, rgba(24,38,58,0.92), rgba(13,22,36,0.92));
+  border: 1px solid rgba(255,255,255,0.16);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.10);
+  backdrop-filter: blur(20px) saturate(140%);
+  align-items: center; justify-content: center;
+  margin: 6px; color: #cfe9ff; cursor: pointer;
+}
+body[data-mode="mini"] .mini-ball { display: grid; }
+.mini-ball svg { width: 42px; height: 42px; stroke-width: 1.5; filter: drop-shadow(0 4px 14px rgba(110,190,255,.3)); }
 
 .scroll { flex: 1; overflow-y: auto; padding: 14px; }
 .scroll::-webkit-scrollbar { width: 5px; }

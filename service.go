@@ -21,6 +21,12 @@ func (s *AppService) Quit() {
 	s.core.app.Quit()
 }
 
+// ResizePanel lets the frontend switch the panel between full, collapsed,
+// simple (weather card only) and mini-icon layouts without losing position.
+func (s *AppService) ResizePanel(width, height int) {
+	s.core.resizePanel(width, height)
+}
+
 func (s *AppService) RefreshWeather() map[string]any {
 	return s.core.doRefreshWeather()
 }

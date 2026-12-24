@@ -124,6 +124,16 @@ func (c *Core) applyDesktopOnly() {
 	}
 }
 
+// resizePanel changes the panel window size (mode switching) while keeping
+// its current top-left position, so the panel never jumps across screens.
+func (c *Core) resizePanel(width, height int) {
+	if c.panel == nil {
+		return
+	}
+	b := c.panel.Bounds()
+	c.panel.SetBounds(application.Rect{X: b.X, Y: b.Y, Width: width, Height: height})
+}
+
 func (c *Core) togglePanel(force *bool) {
 	if c.panel == nil {
 		return

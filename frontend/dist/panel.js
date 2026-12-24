@@ -4,6 +4,39 @@
   let config = null, weather = null, lastSync = 0;
   let toastTimer = null, searchTimer = null;
 
+  // ---------- 面板形态：normal 完整 / collapsed 收起设置区块 / simple 只留天气卡 / mini 迷你天气图标 ----------
+  // 各形态对应的面板窗口尺寸；simple 只保留天气卡，mini 只保留可拖动的天气图标球。
+  const MODE_SIZE = { normal: [344, 748], collapsed: [344, 336], simple: [344, 265], mini: [76, 76] };
+  let uiMode = 'normal';
+  let simpleTimer = null;
+
+  function applyModeSize() {
+    const [w, h] = MODE_SIZE[uiMode] || MODE_SIZE.normal;
+    try { window.wd.resizePanel(w, h); } catch (e) { /* 旧后端无此方法时保持原尺寸 */ }
+  }
+
+  function setMode(mode) {
+    if (!MODE_SIZE[mode]) return;
+    uiMode = mode;
+    document.body.dataset.mode = mode;
+    clearTimeout(simpleTimer);
+    // 收起设置区块后 5 秒内没有任何操作，就进一步简化成只有天气卡
+    if (mode === 'collapsed') {
+      simpleTimer = setTimeout(() => setMode('simple'), 5000);
+    }
+    if (mode === 'mini' && weather) {
+      $('mini-icon').innerHTML = iconSVG(currentEffect(), weather.isDay);
+    }
+    applyModeSize();
+  }
+
+  // 收起状态下的任何点击都算「有操作」，重置 5 秒简化倒计时
+  function resetSimpleTimer() {
+    if (uiMode !== 'collapsed') return;
+    clearTimeout(simpleTimer);
+    simpleTimer = setTimeout(() => setMode('simple'), 5000);
+  }
+
   const MODE_LABEL = {
     auto: '自动跟随天气', clear: '晴朗', cloudy: '多云', fog: '雾气',
     light: '小雨', moderate: '中雨', heavy: '大雨', storm: '雷雨',
@@ -248,6 +281,7 @@
     $('precip').textContent = w.precipitation != null ? `${w.precipitation.toFixed(1)} mm` : '--';
     $('prob').textContent = w.precipProb != null ? `${Math.round(w.precipProb)}%` : '--';
     $('weather-icon').innerHTML = iconSVG(w.effect, w.isDay);
+    if (uiMode === 'mini') $('mini-icon').innerHTML = iconSVG(w.effect, w.isDay);
     const eff = currentEffect();
     $('hero').className = 'hero eff-' + eff;
     $('active-effect-text').textContent = `桌面氛围：${MODE_LABEL[eff] || eff}` +
@@ -318,6 +352,22 @@
 
     $('btn-hide').addEventListener('click', () => window.wd.hidePanel());
     $('btn-quit').addEventListener('click', () => window.wd.quit());
+
+    // 设置按钮：展开 ⇄ 收起设置区块（收起后 5 秒无操作会自动简化）
+    $('btn-settings').addEventListener('click', () => {
+      if (uiMode === 'normal') setMode('collapsed');
+      else setMode('normal');
+    });
+    // 最小化按钮：只留下可拖动的天气图标，点击图标退出最小化
+    $('btn-min').addEventListener('click', () => setMode('mini'));
+    $('mini-ball').addEventListener('click', () => {
+      if (uiMode === 'mini') setMode('normal');
+    });
+    // 简化形态下点击天气卡，恢复被简化掉的部分（回到收起状态）
+    $('hero').addEventListener('click', () => {
+      if (uiMode === 'simple') setMode('collapsed');
+    });
+    document.addEventListener('pointerdown', resetSimpleTimer, true);
 
     $('btn-refresh').addEventListener('click', async () => {
       const btn = $('btn-refresh');
