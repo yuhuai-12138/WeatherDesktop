@@ -10,6 +10,7 @@ on:
     branches: [wails-v3]
     paths-ignore:
       - '**.md'
+      - '**.miora'
   workflow_dispatch:
     inputs:
       version:
