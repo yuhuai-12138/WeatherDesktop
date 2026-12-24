@@ -26,6 +26,7 @@ var (
 	procGetDesktopWindow           = user32DLL.NewProc("GetDesktopWindow")
 	procRedrawWindow               = user32DLL.NewProc("RedrawWindow")
 	procPostMessageW               = user32DLL.NewProc("PostMessageW")
+	procGetClassNameW              = user32DLL.NewProc("GetClassNameW")
 	procGetWindowLongW             = user32DLL.NewProc("GetWindowLongW")
 	procSetWindowLongW             = user32DLL.NewProc("SetWindowLongW")
 	procGetWindowLongPtrW          = user32DLL.NewProc("GetWindowLongPtrW")
@@ -83,6 +84,27 @@ func getDesktopWindow() windows.HWND {
 
 func postMessage(hwnd windows.HWND, msg uint32, wParam, lParam uintptr) {
 	_, _, _ = procPostMessageW.Call(uintptr(hwnd), uintptr(msg), wParam, lParam)
+}
+
+func foregroundWindowClass() string {
+	h, _, _ := procGetForegroundWindow.Call()
+	if h == 0 {
+		return ""
+	}
+	buf := make([]uint16, 256)
+	n, _, _ := procGetClassNameW.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	return syscall.UTF16ToString(buf[:n])
+}
+
+// isDesktopForeground reports whether the desktop itself (Progman / WorkerW /
+// the shell's icon view) is the foreground window, i.e. the user is looking at
+// the desktop instead of working inside some application.
+func isDesktopForeground() bool {
+	switch foregroundWindowClass() {
+	case "", "Progman", "WorkerW", "SHELLDLL_DefView":
+		return true
+	}
+	return false
 }
 
 // GWL_EXSTYLE (-20), expressed as an unsigned Win32 index.

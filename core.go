@@ -280,6 +280,24 @@ func (c *Core) startRefreshLoop() {
 
 const watchdogInterval = 3 * time.Second
 
+// startDesktopFocusLoop watches whether the desktop itself is the foreground
+// window and broadcasts the change, so the panel can mute the ambience sound
+// while the user works inside other applications.
+func (c *Core) startDesktopFocusLoop() {
+	go func() {
+		onDesktop := true
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			v := isDesktopForeground()
+			if v != onDesktop {
+				onDesktop = v
+				c.emit("desktop:focus", v)
+			}
+		}
+	}()
+}
+
 // startWatchdog keeps the weather overlay alive. A power loss, an Explorer
 // restart, a display change or a crashed WebView2 renderer can destroy the
 // native window while the Go process keeps running, which makes every effect

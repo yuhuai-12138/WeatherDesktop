@@ -16,6 +16,7 @@ func init() {
 	application.RegisterEvent[map[string]any]("config:updated")
 	application.RegisterEvent[map[string]any]("weather:updated")
 	application.RegisterEvent[bool]("panel:visibility")
+	application.RegisterEvent[bool]("desktop:focus")
 }
 
 // newOverlayWindow creates the transparent, click-through weather layer. It is
@@ -148,6 +149,7 @@ func main() {
 
 	core.startRefreshLoop()
 	core.startWatchdog()
+	core.startDesktopFocusLoop()
 	go func() {
 		// Windows are created when app.Run() starts; apply visibility and
 		// desktop embedding only after their native handles exist.
