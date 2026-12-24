@@ -285,6 +285,26 @@ func pickIPFix(list []ipFix) ipFix {
 // reverseDistrict 用原始 IP 坐标逆地理编码到「区 / 县」一级。
 // BigDataCloud 的 client 接口无需 API Key，返回中文 administrative 层级；
 // 中国市辖区 / 县的 adminLevel 为 6，比 locality 字段更稳定（后者偶尔到街道）。
+// reverseChineseCity 在 IP 源只返回英文地名且 Open-Meteo 地理编码未命中时，
+// 用坐标补全中文「省 · 市」名称，避免面板显示 Jiangxi Sheng · Nanchang。
+func reverseChineseCity(lat, lon float64) string {
+	u := fmt.Sprintf("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=%v&longitude=%v&localityLanguage=zh", lat, lon)
+	var d map[string]any
+	if err := fetchJSON(u, &d); err != nil {
+		return ""
+	}
+	prov, city := str(d["principalSubdivision"]), str(d["city"])
+	if !hasCJK(city) {
+		city = str(d["locality"])
+	}
+	parts := nonEmpty(prov, city)
+	name := strings.Join(parts, " · ")
+	if !hasCJK(name) {
+		return ""
+	}
+	return name
+}
+
 func reverseDistrict(lat, lon float64) string {
 	u := fmt.Sprintf("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=%v&longitude=%v&localityLanguage=zh", lat, lon)
 	var d map[string]any
@@ -425,6 +445,12 @@ func autoLocate() (Location, error) {
 			lat, lon = blat, blon
 		}
 		break
+	}
+
+	if !hasCJK(name) {
+		if cn := reverseChineseCity(lat, lon); cn != "" {
+			name = cn
+		}
 	}
 
 	// 市级定位之后再精确到区：逆地理编码使用 IP 原始坐标，

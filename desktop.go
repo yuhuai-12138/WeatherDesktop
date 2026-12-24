@@ -31,6 +31,7 @@ var (
 	procGetWindowLongPtrW          = user32DLL.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrW          = user32DLL.NewProc("SetWindowLongPtrW")
 	procGetForegroundWindow        = user32DLL.NewProc("GetForegroundWindow")
+	procSetForegroundWindow        = user32DLL.NewProc("SetForegroundWindow")
 	procGetWindowThreadProcessId   = user32DLL.NewProc("GetWindowThreadProcessId")
 	procOpenProcess                = kernel32DLL.NewProc("OpenProcess")
 	procCloseHandle                = kernel32DLL.NewProc("CloseHandle")
@@ -184,6 +185,16 @@ func refreshDesktop(overlayHWND unsafe.Pointer) {
 	if defView != 0 {
 		// Tell the shell (and wallpaper engines watching it) the desktop is active.
 		postMessage(defView, wmActivate, waActive, 0)
+	}
+	// Wails/WebView2 can still hand focus to our full-screen overlay via
+	// SetForegroundWindow even with WS_EX_NOACTIVATE. Because we own that
+	// foreground window, we can release it back to the desktop here so
+	// Wallpaper Engine does not pause on a "full-screen app" taking focus.
+	if overlayHWND != nil && foreground == windows.HWND(overlayHWND) {
+		procSetForegroundWindow.Call(0)
+		if foregroundWindow() == windows.HWND(overlayHWND) && defView != 0 {
+			procSetForegroundWindow.Call(uintptr(defView))
+		}
 	}
 	// Only ask Wallpaper Engine to resume when the desktop was active (or our
 	// overlay had taken focus); avoid overriding a deliberate manual pause while
