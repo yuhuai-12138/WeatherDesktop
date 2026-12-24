@@ -153,19 +153,21 @@ func main() {
 		// desktop embedding only after their native handles exist.
 		time.Sleep(400 * time.Millisecond)
 		core.overlay.Show()
+		setNoActivate(core.overlay.NativeWindow())
 		if cfg.PanelVisible {
 			core.panel.Show()
 		} else {
 			core.panel.Hide()
 		}
+		// A WebView2 impl may not be ready at 400ms; a second Show() avoids the
+		// startup race where the overlay exists but stays hidden. Keep every
+		// Show() before desktop embedding so nothing re-triggers Wallpaper
+		// Engine's full-screen pause after refreshDesktop() wakes it.
+		time.Sleep(900 * time.Millisecond)
+		core.overlay.Show()
+		setNoActivate(core.overlay.NativeWindow())
 		core.applyDesktopOnly()
 		core.doRefreshWeather()
-		// A WebView2 impl may not be ready at 400ms; a second Show() avoids the
-		// startup race where the overlay exists but stays hidden.
-		go func() {
-			time.Sleep(900 * time.Millisecond)
-			core.overlay.Show()
-		}()
 	}()
 
 	if err := app.Run(); err != nil {

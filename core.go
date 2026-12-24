@@ -90,6 +90,8 @@ func (c *Core) applyDesktopOnly() {
 		return
 	}
 	want := c.cfg.get().DesktopOnly
+	hwnd := c.overlay.NativeWindow()
+	setNoActivate(hwnd)
 	if want && !c.embeddedInDesktop {
 		sw, sh := primaryScreenSize()
 		c.overlay.SetBounds(application.Rect{
@@ -98,25 +100,25 @@ func (c *Core) applyDesktopOnly() {
 			Height: sh,
 		})
 		c.overlay.SetAlwaysOnTop(false)
-		if err := attachToDesktop(c.overlay.NativeWindow()); err != nil {
+		if err := attachToDesktop(hwnd); err != nil {
 			log.Printf("[desktopOnly] attach failed: %v", err)
 			c.overlay.SetAlwaysOnTop(true)
 			c.cfg.set(map[string]any{"desktopOnly": false})
 			c.emit("config:updated", toMap(c.cfg.get()))
 			c.updateTray()
-			refreshDesktop()
+			refreshDesktop(hwnd)
 			return
 		}
 		c.embeddedInDesktop = true
 		// Wake the wallpaper layer after the layer switch, so live wallpapers
 		// keep animating without the user having to click the desktop.
-		refreshDesktop()
+		refreshDesktop(hwnd)
 	} else if !want && c.embeddedInDesktop {
-		_ = detachFromDesktop(c.overlay.NativeWindow())
+		_ = detachFromDesktop(hwnd)
 		c.embeddedInDesktop = false
 		c.overlay.SetBounds(c.overlayBounds())
 		c.overlay.SetAlwaysOnTop(true)
-		refreshDesktop()
+		refreshDesktop(hwnd)
 	} else if !want {
 		c.overlay.SetAlwaysOnTop(true)
 	}
@@ -303,7 +305,14 @@ func (c *Core) startWatchdog() {
 			if !windowVisible(c.overlay.NativeWindow()) {
 				hidden++
 				log.Printf("[watchdog] overlay window hidden, showing")
+				setNoActivate(c.overlay.NativeWindow())
 				c.overlay.Show()
+				if c.embeddedInDesktop {
+					// Show() on a desktop-layer window can make Wallpaper Engine
+					// pause; re-apply no-activate and wake the wallpaper layer.
+					setNoActivate(c.overlay.NativeWindow())
+					refreshDesktop(c.overlay.NativeWindow())
+				}
 				if hidden >= 3 {
 					// Show() on a stale impl cannot bring it back; rebuild once.
 					c.healOverlay()
@@ -328,6 +337,7 @@ func (c *Core) healOverlay() bool {
 	c.embeddedInDesktop = false
 	c.overlay = newOverlayWindow(c.app, c.overlayBounds())
 	c.overlay.Show()
+	setNoActivate(c.overlay.NativeWindow())
 	c.applyDesktopOnly()
 	// The new frontend reads GetState() on load; re-emit shortly after so the
 	// effect is restored even if the initial event was missed.

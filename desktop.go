@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"os/exec"
 	"syscall"
 	"unsafe"
 
@@ -11,19 +12,29 @@ import (
 )
 
 var (
-	user32DLL         = windows.NewLazySystemDLL("user32.dll")
-	procFindWindowW   = user32DLL.NewProc("FindWindowW")
-	procFindWindowExW = user32DLL.NewProc("FindWindowExW")
-	procEnumWindows   = user32DLL.NewProc("EnumWindows")
-	procSendMessageW  = user32DLL.NewProc("SendMessageW")
-	procSetParent        = user32DLL.NewProc("SetParent")
-	procGetSystemMetrics = user32DLL.NewProc("GetSystemMetrics")
-	procIsWindow         = user32DLL.NewProc("IsWindow")
-	procIsWindowVisible  = user32DLL.NewProc("IsWindowVisible")
-	procGetWindowRect    = user32DLL.NewProc("GetWindowRect")
-	procGetDesktopWindow  = user32DLL.NewProc("GetDesktopWindow")
-	procRedrawWindow     = user32DLL.NewProc("RedrawWindow")
-	procPostMessageW     = user32DLL.NewProc("PostMessageW")
+	user32DLL                      = windows.NewLazySystemDLL("user32.dll")
+	kernel32DLL                    = windows.NewLazySystemDLL("kernel32.dll")
+	procFindWindowW                = user32DLL.NewProc("FindWindowW")
+	procFindWindowExW              = user32DLL.NewProc("FindWindowExW")
+	procEnumWindows                = user32DLL.NewProc("EnumWindows")
+	procSendMessageW               = user32DLL.NewProc("SendMessageW")
+	procSetParent                  = user32DLL.NewProc("SetParent")
+	procGetSystemMetrics           = user32DLL.NewProc("GetSystemMetrics")
+	procIsWindow                   = user32DLL.NewProc("IsWindow")
+	procIsWindowVisible            = user32DLL.NewProc("IsWindowVisible")
+	procGetWindowRect              = user32DLL.NewProc("GetWindowRect")
+	procGetDesktopWindow           = user32DLL.NewProc("GetDesktopWindow")
+	procRedrawWindow               = user32DLL.NewProc("RedrawWindow")
+	procPostMessageW               = user32DLL.NewProc("PostMessageW")
+	procGetWindowLongW             = user32DLL.NewProc("GetWindowLongW")
+	procSetWindowLongW             = user32DLL.NewProc("SetWindowLongW")
+	procGetWindowLongPtrW          = user32DLL.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtrW          = user32DLL.NewProc("SetWindowLongPtrW")
+	procGetForegroundWindow        = user32DLL.NewProc("GetForegroundWindow")
+	procGetWindowThreadProcessId   = user32DLL.NewProc("GetWindowThreadProcessId")
+	procOpenProcess                = kernel32DLL.NewProc("OpenProcess")
+	procCloseHandle                = kernel32DLL.NewProc("CloseHandle")
+	procQueryFullProcessImageNameW = kernel32DLL.NewProc("QueryFullProcessImageNameW")
 )
 
 const (
@@ -36,6 +47,9 @@ const (
 	// desktop layer and makes live wallpaper engines (Wallpaper Engine etc.)
 	// pause until the user clicks the desktop, so it is only a last resort.
 	wmSpawnWorkerW = 0x052C
+	wsExNoActivate = 0x08000000
+	createNoWindow = 0x08000000
+	processQueryLimitedInformation = 0x1000
 )
 
 type winRect struct {
@@ -70,10 +84,95 @@ func postMessage(hwnd windows.HWND, msg uint32, wParam, lParam uintptr) {
 	_, _, _ = procPostMessageW.Call(uintptr(hwnd), uintptr(msg), wParam, lParam)
 }
 
+// GWL_EXSTYLE (-20), expressed as an unsigned Win32 index.
+var exStyleIndex = func() uintptr {
+	n := int32(-20)
+	return uintptr(n)
+}()
+
+func getExStyle(hwnd windows.HWND) uintptr {
+	if unsafe.Sizeof(uintptr(0)) == 4 {
+		r, _, _ := procGetWindowLongW.Call(uintptr(hwnd), exStyleIndex)
+		return r
+	}
+	r, _, _ := procGetWindowLongPtrW.Call(uintptr(hwnd), exStyleIndex)
+	return r
+}
+
+func setExStyle(hwnd windows.HWND, value uintptr) {
+	if unsafe.Sizeof(uintptr(0)) == 4 {
+		procSetWindowLongW.Call(uintptr(hwnd), exStyleIndex, value)
+		return
+	}
+	procSetWindowLongPtrW.Call(uintptr(hwnd), exStyleIndex, value)
+}
+
+// setNoActivate keeps the click-through overlay from ever taking foreground
+// focus. Wallpaper Engine and the desktop WorkerW use this style too; without
+// it ShowWindow/SetParent can make the full-screen overlay the foreground
+// window, and Wallpaper Engine pauses live wallpapers on full-screen focus.
+func setNoActivate(hwnd unsafe.Pointer) {
+	if hwnd == nil {
+		return
+	}
+	h := windows.HWND(hwnd)
+	if ex := getExStyle(h); ex&wsExNoActivate == 0 {
+		setExStyle(h, ex|wsExNoActivate)
+	}
+}
+
+func foregroundWindow() windows.HWND {
+	r, _, _ := procGetForegroundWindow.Call()
+	return windows.HWND(r)
+}
+
+// wallpaperEngineExe returns the running Wallpaper Engine executable path by
+// looking up the process that owns its WPEEventWindow.
+func wallpaperEngineExe() string {
+	hwnd := findWindow("WPEEventWindow", "")
+	if hwnd == 0 {
+		return ""
+	}
+	var pid uint32
+	procGetWindowThreadProcessId.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return ""
+	}
+	h, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
+	if h == 0 {
+		return ""
+	}
+	defer procCloseHandle.Call(h)
+	buf := make([]uint16, 32768)
+	size := uint32(len(buf))
+	ret, _, _ := procQueryFullProcessImageNameW.Call(h, 0,
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+	if ret == 0 {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:size])
+}
+
+// wakeWallpaperEngine asks Wallpaper Engine to resume via its documented
+// `-control play` CLI. Changing the desktop layer can otherwise leave its
+// renderer paused until the user clicks the desktop.
+func wakeWallpaperEngine() {
+	exe := wallpaperEngineExe()
+	if exe == "" {
+		return
+	}
+	go func() {
+		cmd := exec.Command(exe, "-control", "play")
+		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
+		_ = cmd.Run()
+	}()
+}
+
 // refreshDesktop wakes up live wallpapers after our window changes desktop
 // layer. It does what clicking the desktop does, but without moving the cursor
-// or stealing the user's click.
-func refreshDesktop() {
+// or stealing the user's click, and also resumes Wallpaper Engine if needed.
+func refreshDesktop(overlayHWND unsafe.Pointer) {
+	foreground := foregroundWindow()
 	procRedrawWindow.Call(
 		uintptr(getDesktopWindow()), 0, 0,
 		rdwInvalidate|rdwAllChildren|rdwUpdateNow)
@@ -85,6 +184,13 @@ func refreshDesktop() {
 	if defView != 0 {
 		// Tell the shell (and wallpaper engines watching it) the desktop is active.
 		postMessage(defView, wmActivate, waActive, 0)
+	}
+	// Only ask Wallpaper Engine to resume when the desktop was active (or our
+	// overlay had taken focus); avoid overriding a deliberate manual pause while
+	// the user is working in another app.
+	if foreground == 0 || foreground == progman || foreground == defView ||
+		(overlayHWND != nil && windows.HWND(overlayHWND) == foreground) {
+		wakeWallpaperEngine()
 	}
 }
 
@@ -206,6 +312,9 @@ func attachToDesktop(hwnd unsafe.Pointer) error {
 	if target == 0 {
 		return errors.New("WorkerW not found")
 	}
+	// WS_EX_NOACTIVATE must be set before reparenting/showing, otherwise the
+	// full-screen overlay can become the foreground window and pause Wallpaper Engine.
+	setNoActivate(hwnd)
 	if !setParent(windows.HWND(hwnd), target) {
 		return errors.New("SetParent(attach) failed")
 	}
