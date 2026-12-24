@@ -75,12 +75,13 @@ body[data-mode="mini"] .panel { display: none; }
 .mini-ball {
   display: none;
   width: 64px; height: 64px; border-radius: 50%;
-  background: linear-gradient(158deg, rgba(24,38,58,0.92), rgba(13,22,36,0.92));
-  border: 1px solid rgba(255,255,255,0.16);
-  box-shadow: 0 10px 30px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.10);
-  backdrop-filter: blur(20px) saturate(140%);
+  /* 与天气卡同款的浅蓝玻璃底，不用深色 + 毛玻璃：
+     backdrop-filter 的模糊区域是方形的，圆形球外会露出一圈方形模糊边 */
+  background: linear-gradient(140deg, rgba(76,134,196,0.38), rgba(36,68,108,0.26));
+  border: 1px solid rgba(255,255,255,0.20);
+  box-shadow: 0 10px 26px rgba(0,0,0,0.30), inset 0 1px 0 rgba(255,255,255,0.14);
   align-items: center; justify-content: center;
-  margin: 6px; color: #cfe9ff; cursor: pointer;
+  margin: 6px; color: #eaf5ff; cursor: pointer;
 }
 body[data-mode="mini"] .mini-ball { display: grid; }
 .mini-ball svg { width: 42px; height: 42px; stroke-width: 1.5; filter: drop-shadow(0 4px 14px rgba(110,190,255,.3)); }
@@ -268,8 +269,10 @@ input[type=range]::-webkit-slider-thumb {
 .toast {
   position: fixed; left: 50%; bottom: 16px; transform: translate(-50%, 14px);
   padding: 8px 14px; border-radius: 10px; font-size: 11.5px;
+  max-width: min(320px, 86vw);
+  white-space: normal; word-break: break-all; text-align: center;
   background: rgba(16,30,48,0.95); border: 1px solid rgba(130,205,255,0.3);
   color: #e6f3ff; opacity: 0; pointer-events: none; transition: .25s;
-  box-shadow: 0 8px 26px rgba(0,0,0,.4); white-space: nowrap;
+  box-shadow: 0 8px 26px rgba(0,0,0,.4);
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }

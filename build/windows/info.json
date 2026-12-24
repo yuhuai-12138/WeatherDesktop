@@ -1,10 +1,10 @@
 {
 	"fixed": {
-		"file_version": "2.1.2"
+		"file_version": "2.1.3"
 	},
 	"info": {
 		"0409": {
-			"ProductVersion": "2.1.2",
+			"ProductVersion": "2.1.3",
 			"CompanyName": "WeatherDesktop",
 			"FileDescription": "WeatherDesktop - weather-driven desktop rain and snow effects",
 			"LegalCopyright": "© 2026, WeatherDesktop",

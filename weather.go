@@ -42,6 +42,12 @@ func fetchJSONWith(client *http.Client, target string, out any) error {
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
+		// 剥掉 *url.Error 外壳，否则错误信息带完整 URL（含全部请求参数），
+		// 会被 toast 原样显示成一大段英文参数串
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return err
 	}
 	defer resp.Body.Close()
