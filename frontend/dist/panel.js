@@ -6,7 +6,7 @@
 
   // ---------- 面板形态：normal 完整 / collapsed 收起设置区块 / simple 只留天气卡 / mini 迷你天气图标 ----------
   // 各形态对应的面板窗口尺寸；simple 只保留天气卡，mini 只保留可拖动的天气图标球。
-  const MODE_SIZE = { normal: [344, 748], collapsed: [344, 336], simple: [344, 265], mini: [76, 76] };
+  const MODE_SIZE = { normal: [344, 748], collapsed: [344, 336], simple: [344, 265], mini: [60, 60] };
   let uiMode = 'normal';
   let simpleTimer = null;
 
@@ -294,8 +294,6 @@
     $('precip').textContent = w.precipitation != null ? `${w.precipitation.toFixed(1)} mm` : '--';
     $('prob').textContent = w.precipProb != null ? `${Math.round(w.precipProb)}%` : '--';
     $('weather-icon').innerHTML = iconSVG(w.effect, w.isDay);
-    // 最小化按钮与迷你球都直接显示当前天气图标，随天气实时变化
-    $('btn-min').innerHTML = iconSVG(w.effect, w.isDay);
     if (uiMode === 'mini') $('mini-icon').innerHTML = iconSVG(w.effect, w.isDay);
     const eff = currentEffect();
     $('hero').className = 'hero eff-' + eff;
@@ -442,7 +440,5 @@
   window.wd.on('config:updated', c => { config = c; renderConfig(); });
   window.wd.on('weather:updated', w => { weather = w; renderWeather(); ambience.sync(); });
   bind();
-  // 天气数据到达前，最小化按钮先放一个云朵占位图标
-  $('btn-min').innerHTML = iconSVG('clear', true);
   setInterval(renderSyncStatus, 1000);
 })();
