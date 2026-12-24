@@ -1,28 +1,46 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 var httpClient = &http.Client{Timeout: 12 * time.Second}
 
+// ipClient 强制走 IPv4 查询 IP 归属地：国内移动 / 联通的 IPv6 出口常被统一
+// 归到北京骨干网，而同一网络的 IPv4 出口能定位到真实城市（实测可相差上千公里）。
+var ipClient = &http.Client{
+	Timeout: 12 * time.Second,
+	Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp4", addr)
+		},
+	},
+}
+
 func fetchJSON(target string, out any) error {
+	return fetchJSONWith(httpClient, target, out)
+}
+
+func fetchJSONWith(client *http.Client, target string, out any) error {
 	req, err := http.NewRequest(http.MethodGet, target, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", "WeatherDesktop/1.0")
 	req.Header.Set("Accept", "application/json")
-	resp, err := httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -162,22 +180,27 @@ type ipFix struct {
 	lat, lon     float64
 	region, city string
 	country      string
+	org          string
 }
 
-// ipwho.is 实测国内移动网络出口能解析到真实地级市，作为首选定位源；
-// 回退源也必须走 HTTPS（见 locateFreeIPAPI）。
+// ipwho.is 在国内移动 IPv4 出口上能解析到真实地级市，作为首选定位源；
+// 必须通过 ipClient 走 IPv4，避免 IPv6 骨干出口被误判成北京。
 func locateIPWhoIs() (ipFix, error) {
 	var d map[string]any
-	if err := fetchJSON("https://ipwho.is/", &d); err != nil {
+	if err := fetchJSONWith(ipClient, "https://ipwho.is/", &d); err != nil {
 		return ipFix{}, err
 	}
 	if ok, _ := d["success"].(bool); !ok {
 		return ipFix{}, errors.New("ipwho.is 定位失败")
 	}
+	var org string
+	if conn, ok := d["connection"].(map[string]any); ok {
+		org = str(conn["org"])
+	}
 	fix := ipFix{
 		lat: num(d["latitude"]), lon: num(d["longitude"]),
 		region: str(d["region"]), city: str(d["city"]),
-		country: str(d["country"]),
+		country: str(d["country"]), org: org,
 	}
 	if fix.country == "China" || str(d["country_code"]) == "CN" {
 		fix.country = "中国"
@@ -185,11 +208,39 @@ func locateIPWhoIs() (ipFix, error) {
 	return fix, nil
 }
 
-// locateFreeIPAPI 是 HTTPS 回退定位源。ip-api.com 免费版不支持 HTTPS（明文
-// 请求会把用户出口 IP 暴露给中间人，返回的坐标也可被篡改），因此不再使用。
+// locateIPInfo 是第二个 IPv4 定位源，用于与 ipwho.is 交叉核对，
+// 防止单一 IP 库把运营商出口统一归到北京。
+func locateIPInfo() (ipFix, error) {
+	var d map[string]any
+	if err := fetchJSONWith(ipClient, "https://ipinfo.io/json", &d); err != nil {
+		return ipFix{}, err
+	}
+	parts := strings.Split(str(d["loc"]), ",")
+	if len(parts) != 2 {
+		return ipFix{}, errors.New("ipinfo.io 未返回坐标")
+	}
+	lat, err1 := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+	lon, err2 := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+	if err1 != nil || err2 != nil || (lat == 0 && lon == 0) {
+		return ipFix{}, errors.New("ipinfo.io 坐标无效")
+	}
+	country := str(d["country"])
+	if country == "CN" || country == "China" {
+		country = "中国"
+	}
+	return ipFix{
+		lat: lat, lon: lon,
+		region: str(d["region"]), city: str(d["city"]),
+		country: country, org: str(d["org"]),
+	}, nil
+}
+
+// locateFreeIPAPI 是 HTTPS 兜底定位源（同样强制 IPv4）。ip-api.com 免费版
+// 不支持 HTTPS（明文请求会暴露用户出口 IP，返回坐标也可被篡改），不再使用。
+// 该库对国内移动出口的省级归属偶有偏差，因此仅在前两源都不可用时启用。
 func locateFreeIPAPI() (ipFix, error) {
 	var d map[string]any
-	if err := fetchJSON("https://freeipapi.com/api/json", &d); err != nil {
+	if err := fetchJSONWith(ipClient, "https://freeipapi.com/api/json", &d); err != nil {
 		return ipFix{}, err
 	}
 	fix := ipFix{
@@ -204,6 +255,31 @@ func locateFreeIPAPI() (ipFix, error) {
 		return ipFix{}, errors.New("freeipapi.com 未返回坐标")
 	}
 	return fix, nil
+}
+
+// isBackboneBeijing 识别「基础电信运营商骨干出口被统一算到北京」这类典型误判
+func isBackboneBeijing(f ipFix) bool {
+	if !strings.Contains(f.city, "Beijing") && !strings.Contains(f.city, "北京") {
+		return false
+	}
+	org := strings.ToLower(f.org)
+	return strings.Contains(org, "china mobile") || strings.Contains(org, "china unicom") || strings.Contains(org, "china telecom")
+}
+
+// pickIPFix 对多源 IP 定位结果做一致性校验：距离接近即互相印证；
+// 明显冲突时排除运营商北京骨干网误判，否则采信首选源。
+func pickIPFix(list []ipFix) ipFix {
+	if len(list) == 1 {
+		return list[0]
+	}
+	a, b := list[0], list[1]
+	if math.Hypot(a.lat-b.lat, a.lon-b.lon) < 1.5 {
+		return a
+	}
+	if isBackboneBeijing(a) && !isBackboneBeijing(b) {
+		return b
+	}
+	return a
 }
 
 // reverseDistrict 用原始 IP 坐标逆地理编码到「区 / 县」一级。
@@ -240,24 +316,49 @@ func reverseDistrict(lat, lon float64) string {
 }
 
 func autoLocate() (Location, error) {
-	var fix ipFix
+	// 并行查询两个 IPv4 定位源做交叉核对，任一成功即可继续
+	results := make([]struct {
+		fix ipFix
+		err error
+	}, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		results[0].fix, results[0].err = locateIPWhoIs()
+	}()
+	go func() {
+		defer wg.Done()
+		results[1].fix, results[1].err = locateIPInfo()
+	}()
+	wg.Wait()
+
+	var fixes []ipFix
 	var errs []string
-	for _, probe := range []func() (ipFix, error){locateIPWhoIs, locateFreeIPAPI} {
-		f, err := probe()
-		if err != nil {
-			errs = append(errs, err.Error())
+	for _, r := range results {
+		if r.err != nil {
+			errs = append(errs, r.err.Error())
 			continue
 		}
-		if f.lat == 0 || f.lon == 0 {
+		if r.fix.lat == 0 || r.fix.lon == 0 {
 			errs = append(errs, "定位服务未返回坐标")
 			continue
 		}
-		fix = f
-		break
+		fixes = append(fixes, r.fix)
 	}
-	if fix.lat == 0 || fix.lon == 0 {
+	if len(fixes) == 0 {
+		if f, err := locateFreeIPAPI(); err == nil && f.lat != 0 && f.lon != 0 {
+			fixes = append(fixes, f)
+		} else if err != nil {
+			errs = append(errs, err.Error())
+		} else {
+			errs = append(errs, "兜底定位服务未返回坐标")
+		}
+	}
+	if len(fixes) == 0 {
 		return Location{}, fmt.Errorf("无法自动定位：%s", strings.Join(errs, "；"))
 	}
+	fix := pickIPFix(fixes)
 
 	lat, lon := fix.lat, fix.lon
 	region, city := fix.region, fix.city
