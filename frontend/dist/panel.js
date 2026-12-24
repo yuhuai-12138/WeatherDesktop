@@ -27,6 +27,19 @@
     if (mode === 'mini' && weather) {
       $('mini-icon').innerHTML = iconSVG(currentEffect(), weather.isDay);
     }
+    // 简化形态去掉面板底框：applyPanelOpacity 写的是内联样式，优先级高于 CSS，
+    // 所以进出 simple 形态时在这里显式切换
+    const panelEl = document.querySelector('.panel');
+    if (panelEl) {
+      if (mode === 'simple') {
+        panelEl.style.background = 'transparent';
+        panelEl.style.borderColor = 'transparent';
+        panelEl.style.boxShadow = 'none';
+        panelEl.style.backdropFilter = 'none';
+      } else {
+        applyPanelOpacity(config ? config.panelOpacity : 1);
+      }
+    }
     applyModeSize();
   }
 
@@ -281,6 +294,8 @@
     $('precip').textContent = w.precipitation != null ? `${w.precipitation.toFixed(1)} mm` : '--';
     $('prob').textContent = w.precipProb != null ? `${Math.round(w.precipProb)}%` : '--';
     $('weather-icon').innerHTML = iconSVG(w.effect, w.isDay);
+    // 最小化按钮与迷你球都直接显示当前天气图标，随天气实时变化
+    $('btn-min').innerHTML = iconSVG(w.effect, w.isDay);
     if (uiMode === 'mini') $('mini-icon').innerHTML = iconSVG(w.effect, w.isDay);
     const eff = currentEffect();
     $('hero').className = 'hero eff-' + eff;
@@ -427,5 +442,7 @@
   window.wd.on('config:updated', c => { config = c; renderConfig(); });
   window.wd.on('weather:updated', w => { weather = w; renderWeather(); ambience.sync(); });
   bind();
+  // 天气数据到达前，最小化按钮先放一个云朵占位图标
+  $('btn-min').innerHTML = iconSVG('clear', true);
   setInterval(renderSyncStatus, 1000);
 })();
