@@ -208,7 +208,8 @@
       this.storm = eff === 'storm';
       // 雪：轻柔的低频「沙沙」底噪，小声、发闷，随雪量增大
       const snow = { 'snow-light': 0.5, 'snow-moderate': 0.8, 'snow-heavy': 1 }[eff] || 0;
-      const k = config.opacity || 1;
+      // 音量独立于特效透明度：默认 0.8，可 0（静音）到 1.5（放大）
+      const k = typeof config.volume === 'number' ? Math.max(0, Math.min(1.5, config.volume)) : 0.8;
       // 只有停留在桌面（前台是 Progman/WorkerW/图标层）时才出声
       const on = onDesktop && (this.rain > 0 || snow > 0);
       this.master.gain.setTargetAtTime(on ? (this.rain > 0 ? 0.9 : 0.42) * k : 0, t, 0.5);
@@ -306,10 +307,12 @@
     $('wind').value = config.wind;
     $('opacity').value = config.opacity;
     $('panelOpacity').value = config.panelOpacity || 1;
+    $('volume').value = typeof config.volume === 'number' ? config.volume : 0.8;
     $('val-density').textContent = Math.round(config.density * 100) + '%';
     $('val-wind').textContent = Math.round(config.wind * 100) + '%';
     $('val-opacity').textContent = Math.round(config.opacity * 100) + '%';
     $('val-panel-opacity').textContent = Math.round((config.panelOpacity || 1) * 100) + '%';
+    $('val-volume').textContent = Math.round((typeof config.volume === 'number' ? config.volume : 0.8) * 100) + '%';
     applyPanelOpacity(config.panelOpacity);
     ['sound', 'allDisplays', 'desktopOnly', 'autoStart', 'halo'].forEach(k => {
       $(k).checked = !!config[k];
@@ -335,7 +338,7 @@
     });
 
     [['density', 'val-density'], ['wind', 'val-wind'], ['opacity', 'val-opacity'],
-      ['panelOpacity', 'val-panel-opacity']].forEach(([id, label]) => {
+      ['panelOpacity', 'val-panel-opacity'], ['volume', 'val-volume']].forEach(([id, label]) => {
       $(id).addEventListener('input', e => {
         const v = parseFloat(e.target.value);
         $(label).textContent = Math.round(v * 100) + '%';

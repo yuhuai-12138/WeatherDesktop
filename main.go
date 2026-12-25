@@ -145,7 +145,13 @@ func main() {
 		// WebView2 renderer at startup. The app only loads embedded local assets,
 		// so disabling the Chromium sandbox is safe here and avoids a blank window.
 		Windows: application.WindowsOptions{
-			AdditionalBrowserArgs: []string{"--no-sandbox"},
+			AdditionalBrowserArgs: []string{
+				"--no-sandbox",
+				// 环境音靠 Web Audio 合成， WebView2 默认的自动播放策略会在
+				// 无用户手势时把 AudioContext 挂起（resume 被静默拒绝），
+				// 导致环境音永远无声。桌面氛围程序不是网页，直接解除限制。
+				"--autoplay-policy=no-user-gesture-required",
+			},
 		},
 		Services: []application.Service{
 			application.NewService(&AppService{core: core}),

@@ -33,6 +33,7 @@ type Config struct {
 	Halo          bool      `json:"halo"`
 	HaloCorner    string    `json:"haloCorner"`
 	Sound         bool      `json:"sound"`
+	Volume        float64   `json:"volume"`
 	DesktopOnly   bool      `json:"desktopOnly"`
 	AllDisplays   bool      `json:"allDisplays"`
 	AutoStart     bool      `json:"autoStart"`
@@ -47,6 +48,7 @@ func defaultConfig() Config {
 		Wind:          1.0,
 		Opacity:       1.0,
 		PanelOpacity:  1.0,
+		Volume:        0.8,
 		Halo:          true,
 		HaloCorner:    "left",
 		PanelVisible:  true,
@@ -103,6 +105,10 @@ func (s *ConfigStore) load() {
 	// （避免旧配置文件升级后 bool 零值把光晕默认关掉）；旧版 tyndall / tyndallCorner 平滑迁移。
 	var keys map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &keys)
+	// 音量：0 是合法值（静音），所以只在配置里没写过这个键时才用默认值
+	if _, ok := keys["volume"]; !ok {
+		cfg.Volume = def.Volume
+	}
 	if _, ok := keys["halo"]; !ok {
 		if legacy, ok := keys["tyndall"]; ok {
 			_ = json.Unmarshal(legacy, &cfg.Halo)

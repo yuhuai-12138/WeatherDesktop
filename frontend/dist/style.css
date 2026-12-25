@@ -233,6 +233,8 @@ input[type=range]::-webkit-slider-thumb {
 }
 
 .switches { display: flex; flex-direction: column; gap: 4px; }
+/* 环境音音量滑块：嵌在开关区块里，稍微留出与上下行的呼吸距离 */
+.volume-row { padding: 4px 2px 2px; }
 .switch-row {
   display: flex; align-items: center; justify-content: space-between;
   padding: 6px 4px; cursor: pointer; border-radius: 9px;
