@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"os/exec"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -96,15 +97,51 @@ func foregroundWindowClass() string {
 	return syscall.UTF16ToString(buf[:n])
 }
 
-// isDesktopForeground reports whether the desktop itself (Progman / WorkerW /
-// the shell's icon view) is the foreground window, i.e. the user is looking at
-// the desktop instead of working inside some application.
+// windowProcessImage returns the lowercased executable path of the process
+// that owns the given window ("" when it cannot be resolved).
+func windowProcessImage(hwnd windows.HWND) string {
+	var pid uint32
+	procGetWindowThreadProcessId.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return ""
+	}
+	h, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
+	if h == 0 {
+		return ""
+	}
+	defer procCloseHandle.Call(h)
+	buf := make([]uint16, 32768)
+	size := uint32(len(buf))
+	ret, _, _ := procQueryFullProcessImageNameW.Call(h, 0,
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+	if ret == 0 {
+		return ""
+	}
+	return strings.ToLower(windows.UTF16ToString(buf[:size]))
+}
+
+// isDesktopForeground reports whether the user is effectively looking at the
+// desktop: either the shell (Progman / WorkerW / SHELLDLL_DefView) is the
+// foreground window, or the foreground window belongs to a live-wallpaper
+// engine (Wallpaper Engine, Lively, ...), whose full-screen wallpaper IS the
+// desktop — the ambience sound must keep playing alongside the wallpaper audio.
 func isDesktopForeground() bool {
 	switch foregroundWindowClass() {
 	case "", "Progman", "WorkerW", "SHELLDLL_DefView":
 		return true
 	}
-	return false
+	img := windowProcessImage(foregroundWindow())
+	if img == "" {
+		return false
+	}
+	if wall := wallpaperEngineExe(); wall != "" && strings.ToLower(wall) == img {
+		return true
+	}
+	base := img
+	if i := strings.LastIndexByte(base, '\\'); i >= 0 {
+		base = base[i+1:]
+	}
+	return strings.Contains(base, "wallpaper")
 }
 
 // GWL_EXSTYLE (-20), expressed as an unsigned Win32 index.

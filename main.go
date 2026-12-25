@@ -4,13 +4,68 @@ import (
 	"embed"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"golang.org/x/sys/windows/registry"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+// cleanStaleAutostart removes leftover Run-key entries that still point at an
+// old copy of the app (e.g. a downloaded WeatherDesktop-2.0.x.exe), which made
+// an outdated version start on login instead of the current build. Our own
+// entry is re-written right after by Autostart.Enable().
+func cleanStaleAutostart() {
+	self, err := os.Executable()
+	if err != nil {
+		return
+	}
+	self = strings.ToLower(self)
+	const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey,
+		registry.QUERY_VALUE|registry.ENUMERATE_SUB_KEYS|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	names, err := k.ReadValueNames(-1)
+	if err != nil {
+		return
+	}
+	for _, name := range names {
+		val, _, err := k.GetStringValue(name)
+		if err != nil {
+			continue
+		}
+		// 从命令串里提取 exe 路径：兼容带引号与带参数两种形式
+		exe := strings.TrimSpace(val)
+		if strings.HasPrefix(exe, "\"") {
+			if end := strings.Index(exe[1:], "\""); end >= 0 {
+				exe = exe[1 : 1+end]
+			}
+		} else if i := strings.LastIndex(strings.ToLower(exe), ".exe"); i >= 0 {
+			exe = exe[:i+4]
+		}
+		low := strings.ToLower(exe)
+		if low == self || low == "" {
+			continue
+		}
+		base := low
+		if i := strings.LastIndexByte(base, '\\'); i >= 0 {
+			base = base[i+1:]
+		}
+		if strings.Contains(base, "weatherdesktop") ||
+			strings.Contains(base, "weather-desktop") ||
+			strings.Contains(base, "weather_desktop") {
+			if err := k.DeleteValue(name); err == nil {
+				log.Printf("[autostart] removed stale entry %q -> %s", name, val)
+			}
+		}
+	}
+}
 
 func init() {
 	application.RegisterEvent[map[string]any]("config:updated")
@@ -58,6 +113,9 @@ func main() {
 
 	store := newConfigStore()
 	cfg := store.get()
+	// 旧版本 exe 残留的自启条目会在登录时把老程序拉起来，先清掉，
+	// 再由下面的 Autostart.Enable() 用当前 exe 路径重写
+	cleanStaleAutostart()
 
 	core := &Core{cfg: store}
 	showPanel := true
