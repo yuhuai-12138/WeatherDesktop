@@ -115,6 +115,21 @@
       this.timer = null; this.thunderTimer = null;
       this.active = false; this.rain = 0; this.storm = false;
     }
+    // WebView2 遵循浏览器自动播放策略：没有用户手势时 AudioContext 会停在
+    // suspended 状态，resume() 的 Promise 会被静默拒绝 → 永远无声。
+    // 因此：任何手势都尝试唤醒 + 每秒重试，直到 ctx 真正 running。
+    wake() {
+      if (!this.ctx || this.ctx.state === 'running') return;
+      this.ctx.resume().then(() => this.sync()).catch(() => {});
+    }
+    installWakeHooks() {
+      ['pointerdown', 'click', 'keydown', 'touchstart'].forEach(ev =>
+        document.addEventListener(ev, () => this.wake(), { passive: true }));
+      window.addEventListener('focus', () => this.wake());
+      setInterval(() => {
+        if (this.active) this.wake();
+      }, 1000);
+    }
     ensure() {
       if (this.ctx) return;
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -205,7 +220,7 @@
     set(on) {
       this.active = !!on;
       if (on) {
-        this.ensure(); this.ctx.resume(); this.sync(); this.startLoop();
+        this.ensure(); this.wake(); this.sync(); this.startLoop();
       } else {
         if (this.master && this.ctx) this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
         this.stopLoop();
@@ -213,6 +228,7 @@
     }
   }
   const ambience = new Ambience();
+  ambience.installWakeHooks();
 
   // ---------- render ----------
   // lastWeatherFetch 是 Go 端最后一次成功同步的本机毫秒时间戳
