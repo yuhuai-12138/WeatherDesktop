@@ -105,15 +105,18 @@
     p.style.backdropFilter = `blur(${(28 * a).toFixed(1)}px) saturate(140%)`;
   }
 
-  // ---------- 环境音效（Web Audio 实时合成，无外部音频、无风声） ----------
-  // 结构：持续雨幕（低通噪声「哗哗」声）+ 高频雨丝 + 雷雨低频雷声；雪为轻柔低频沙沙底噪。
-  // 不含单颗雨滴敲击脉冲，也无风声；只有停留在桌面（前台是桌面层）时才出声。
+  // ---------- 环境音效（Web Audio 实时合成，无外部音频） ----------
+  // 按真实雨声的物理构成建模：真实雨声不是离散的「啪啪」声，而是亿万颗
+  // 雨滴叠加成的连续宽带声 + 大量细碎的表面溅击。分三层：
+  //   1) 雨幕主体：白噪 → 450Hz 高通（切掉低频，低频=风声感）→ 5~7kHz 低通
+  //   2) 溅击层：高速细碎带通脉冲（雨点打在 surfaces 上的嗒嗒融合体）
+  //   3) 低频隆隆雷声（雷雨专属）
+  // 没有任何粉噪/低频残留——那是一切「风声」感的来源。
   class Ambience {
     constructor() {
-      this.ctx = null; this.master = null; this.bed = null; this.bedFilter = null;
-      this.hiss = null; this.noise = null;
+      this.ctx = null; this.master = null; this.bed = null; this.bedLP = null;
       this.timer = null; this.thunderTimer = null;
-      this.active = false; this.rain = 0; this.storm = false;
+      this.active = false; this.rain = 0; this.snow = 0; this.storm = false;
     }
     // WebView2 遵循浏览器自动播放策略：没有用户手势时 AudioContext 会停在
     // suspended 状态，resume() 的 Promise 会被静默拒绝 → 永远无声。
@@ -134,38 +137,52 @@
       if (this.ctx) return;
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AC();
-      const len = Math.floor(this.ctx.sampleRate * 6);
-      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      let b0 = 0, b1 = 0, b2 = 0;
-      for (let i = 0; i < len; i++) {
-        const white = Math.random() * 2 - 1;
-        b0 = 0.99765 * b0 + white * 0.099046;
-        b1 = 0.96300 * b1 + white * 0.2965164;
-        b2 = 0.57000 * b2 + white * 1.0526913;
-        data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.14;
-      }
-      this.noise = buf;
       this.master = this.ctx.createGain();
       this.master.gain.value = 0;
       this.master.connect(this.ctx.destination);
-
-      // 两层循环噪声用不同起始偏移，避免可听见的 loop 接缝
-      const bedSrc = this.ctx.createBufferSource();
-      bedSrc.buffer = buf; bedSrc.loop = true;
-      this.bedFilter = this.ctx.createBiquadFilter();
-      this.bedFilter.type = 'lowpass'; this.bedFilter.frequency.value = 1100;
-      this.bed = this.ctx.createGain(); this.bed.gain.value = 0;
-      bedSrc.connect(this.bedFilter).connect(this.bed).connect(this.master);
-      bedSrc.start(0, Math.random() * 5);
-
-      const hissSrc = this.ctx.createBufferSource();
-      hissSrc.buffer = buf; hissSrc.loop = true;
+      // 雨幕主体：6 秒白噪循环
+      const len = Math.floor(this.ctx.sampleRate * 6);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      // 高通 500Hz：切掉低频（风声/轰鸣的来源）
       const hp = this.ctx.createBiquadFilter();
-      hp.type = 'highpass'; hp.frequency.value = 3800;
-      this.hiss = this.ctx.createGain(); this.hiss.gain.value = 0;
-      hissSrc.connect(hp).connect(this.hiss).connect(this.master);
-      hissSrc.start(0, Math.random() * 5);
+      hp.type = 'highpass'; hp.frequency.value = 500; hp.Q.value = 0.7;
+      // 低通：柔和版把高频收敛到 ~3.5kHz，声音发「绵」不发「刺」
+      this.bedLP = this.ctx.createBiquadFilter();
+      this.bedLP.type = 'lowpass'; this.bedLP.frequency.value = 3500; this.bedLP.Q.value = 0.6;
+      this.bed = this.ctx.createGain(); this.bed.gain.value = 0;
+      src.connect(hp).connect(this.bedLP).connect(this.bed).connect(this.master);
+      src.start(0, Math.random() * 5);
+      const walk = () => {
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        // 柔和版：游走范围收窄到 2.8~3.8kHz，起伏更细微
+        const target = (this.rain > 0 ? 2800 : 800) + Math.random() * 1000;
+        this.bedLP.frequency.setTargetAtTime(target, t, 2.2);
+        setTimeout(walk, 3200 + Math.random() * 2600);
+      };
+      walk();
+    }
+    // 溅击：一颗雨点打在表面上的细碎「嗒」——极短带通噪声，音量小、
+    // 数量大，融合成真实雨声里那层「噼里啪啦」的质感
+    splat(loud) {
+      const c = this.ctx, t = c.currentTime;
+      const cn = Math.max(1, Math.floor(c.sampleRate * (0.004 + Math.random() * 0.006)));
+      const b = c.createBuffer(1, cn, c.sampleRate);
+      const d = b.getChannelData(0);
+      for (let i = 0; i < cn; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / cn);
+      const s = c.createBufferSource(); s.buffer = b;
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1000 + Math.random() * 2400;
+      bp.Q.value = 1.3;
+      const g = c.createGain();
+      g.gain.value = (loud ? 0.10 : 0.055) * (0.4 + Math.random() * 0.7);
+      s.connect(bp).connect(g).connect(this.master);
+      s.start(t); s.stop(t + cn / c.sampleRate + 0.01);
     }
     // 低频隆隆雷声：布朗噪声 + 由亮到闷的滤波扫频 + 慢包络
     thunder() {
@@ -190,13 +207,23 @@
       s.connect(f).connect(g).connect(this.master);
       s.start(t); s.stop(t + dur + 0.02);
     }
+    // 40ms 调度节拍：溅击层泊松式随机撒点
     startLoop() {
-      if (this.thunderTimer) return;
+      if (this.timer) return;
+      this.timer = setInterval(() => {
+        if (!this.active || !this.ctx || this.ctx.state !== 'running') return;
+        // 溅击速率随雨量拉开：小雨 ~5/s、中雨 ~14/s、大雨 ~27/s、雷雨 ~36/s
+        const expected = (2.5 + this.rain * 34) * 0.04;
+        let count = Math.floor(expected);
+        if (Math.random() < expected - count) count++;
+        for (let i = 0; i < count; i++) this.splat(this.rain > 0.6);
+      }, 40);
       this.thunderTimer = setInterval(() => {
         if (this.active && this.storm && this.ctx && this.ctx.state === 'running' && Math.random() < 0.55) this.thunder();
       }, 5000);
     }
     stopLoop() {
+      clearInterval(this.timer); this.timer = null;
       clearInterval(this.thunderTimer); this.thunderTimer = null;
     }
     sync() {
@@ -205,18 +232,16 @@
       const t = this.ctx.currentTime;
       this.rain = { clear: 0, cloudy: 0, fog: 0, 'snow-light': 0, 'snow-moderate': 0, 'snow-heavy': 0, snow: 0,
         light: 0.22, moderate: 0.5, heavy: 0.85, storm: 1 }[eff] || 0;
+      this.snow = { 'snow-light': 0.4, 'snow-moderate': 0.7, 'snow-heavy': 1 }[eff] || 0;
       this.storm = eff === 'storm';
-      // 雪：轻柔的低频「沙沙」底噪，小声、发闷，随雪量增大
-      const snow = { 'snow-light': 0.5, 'snow-moderate': 0.8, 'snow-heavy': 1 }[eff] || 0;
       // 音量独立于特效透明度：默认 0.8，可 0（静音）到 1.5（放大）
       const k = typeof config.volume === 'number' ? Math.max(0, Math.min(1.5, config.volume)) : 0.8;
-      // 只有停留在桌面（前台是 Progman/WorkerW/图标层）时才出声
-      const on = onDesktop && (this.rain > 0 || snow > 0);
-      this.master.gain.setTargetAtTime(on ? (this.rain > 0 ? 0.9 : 0.42) * k : 0, t, 0.5);
-      this.bed.gain.setTargetAtTime(on ? ((0.05 + 0.20 * this.rain) + 0.13 * snow) * k : 0, t, 0.6);
-      this.hiss.gain.setTargetAtTime(on ? ((0.012 + 0.085 * this.rain) + 0.028 * snow) * k : 0, t, 0.6);
-      this.bedFilter.frequency.setTargetAtTime(
-        this.rain > 0 ? 900 + 2600 * this.rain : 420 + 260 * snow, t, 0.6);
+      // 只有停留在桌面（前台是桌面层 / 壁纸引擎 / 本程序）时才出声
+      const on = onDesktop && (this.rain > 0 || this.snow > 0);
+      // 拉大雨量间的响度动态：小雨 0.13 → 中雨 0.36 → 大雨 0.58 → 雷雨 0.67
+      this.master.gain.setTargetAtTime(
+        on ? (0.05 + 0.62 * this.rain + 0.04 * this.snow) * k : 0, t, 0.7);
+      this.bed.gain.setTargetAtTime(on ? (0.20 + 0.34 * this.rain) * k : 0.26 * k, t, 0.7);
     }
     set(on) {
       this.active = !!on;
