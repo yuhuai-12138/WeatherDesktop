@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -125,6 +126,9 @@ func windowProcessImage(hwnd windows.HWND) string {
 // foreground window, or the foreground window belongs to a live-wallpaper
 // engine (Wallpaper Engine, Lively, ...), whose full-screen wallpaper IS the
 // desktop — the ambience sound must keep playing alongside the wallpaper audio.
+// Our own windows (the control panel the user is adjusting) also count:
+// silencing the ambience exactly while the user plays with the sound settings
+// made it impossible to hear any change.
 func isDesktopForeground() bool {
 	switch foregroundWindowClass() {
 	case "", "Progman", "WorkerW", "SHELLDLL_DefView":
@@ -133,6 +137,9 @@ func isDesktopForeground() bool {
 	img := windowProcessImage(foregroundWindow())
 	if img == "" {
 		return false
+	}
+	if self, err := os.Executable(); err == nil && strings.ToLower(self) == img {
+		return true
 	}
 	if wall := wallpaperEngineExe(); wall != "" && strings.ToLower(wall) == img {
 		return true

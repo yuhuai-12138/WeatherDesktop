@@ -292,6 +292,8 @@ func (c *Core) startDesktopFocusLoop() {
 			v := isDesktopForeground()
 			if v != onDesktop {
 				onDesktop = v
+				log.Printf("[desktop-focus] foreground=%q image=%q -> onDesktop=%v",
+					foregroundWindowClass(), windowProcessImage(foregroundWindow()), v)
 				c.emit("desktop:focus", v)
 			}
 		}
