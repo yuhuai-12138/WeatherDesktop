@@ -658,7 +658,8 @@ func refreshWeather(loc Location, previous map[string]any) (map[string]any, erro
 	u := fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%v&longitude=%v"+
 		"&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,snowfall,"+
 		"weather_code,wind_speed_10m,wind_direction_10m,is_day,cloud_cover"+
-		"&hourly=precipitation_probability,precipitation,weather_code&forecast_days=2&timezone=auto", loc.Lat, loc.Lon)
+		"&hourly=precipitation_probability,precipitation,weather_code"+
+		"&daily=sunrise,sunset&forecast_days=2&timezone=auto", loc.Lat, loc.Lon)
 	var data map[string]any
 	if err := fetchJSON(u, &data); err != nil {
 		base := map[string]any{"effect": "clear", "intensity": 0, "effectLabel": "无效果", "weatherText": "天气获取失败"}
@@ -698,6 +699,23 @@ func refreshWeather(loc Location, previous map[string]any) (map[string]any, erro
 	mapped["precipProb"] = precipProb
 	mapped["rainETA"] = rainETA(data, timeStr)
 	mapped["time"] = timeStr
+	// 当日日出日落（当地时间，timezone=auto），供联动的时钟应用显示日照进度
+	if daily, ok := data["daily"].(map[string]any); ok && len(timeStr) >= 10 {
+		times, _ := daily["time"].([]any)
+		sunrises, _ := daily["sunrise"].([]any)
+		sunsets, _ := daily["sunset"].([]any)
+		for i, item := range times {
+			if str(item)[:min(10, len(str(item)))] == timeStr[:10] {
+				if i < len(sunrises) {
+					mapped["sunrise"] = str(sunrises[i])
+				}
+				if i < len(sunsets) {
+					mapped["sunset"] = str(sunsets[i])
+				}
+				break
+			}
+		}
+	}
 	mapped["updatedAt"] = time.Now().UnixMilli()
 	mapped["error"] = nil
 	return mapped, nil

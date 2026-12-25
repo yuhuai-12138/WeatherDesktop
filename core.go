@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -40,6 +41,51 @@ func toMap(v any) map[string]any {
 
 func (c *Core) emit(name string, payload any) {
 	c.app.Event.Emit(name, payload)
+}
+
+// writeSharedState publishes a small read-only snapshot of the current weather
+// and halo settings so a companion desktop clock can stay in sync across
+// processes without duplicating API calls or IP geolocation. Written atomically
+// so readers never observe a half-updated JSON file.
+func (c *Core) writeSharedState() {
+	cfg := c.cfg.get()
+	c.mu.Lock()
+	w := c.weather
+	last := c.lastWeatherFetch
+	c.mu.Unlock()
+
+	state := map[string]any{
+		"version":          1,
+		"halo":             cfg.Halo,
+		"haloCorner":       cfg.HaloCorner,
+		"location":         cfg.Location,
+		"lastWeatherFetch": last,
+		"updatedAt":        time.Now().UnixMilli(),
+	}
+	if w != nil {
+		for _, k := range []string{"effect", "weatherText", "temperature", "isDay", "cloudCover", "sunrise", "sunset", "error"} {
+			if v, ok := w[k]; ok {
+				state[k] = v
+			}
+		}
+	}
+	raw, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return
+	}
+	dir = filepath.Join(dir, "weather-desktop")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	tmp := filepath.Join(dir, "shared-state.json.tmp")
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, filepath.Join(dir, "shared-state.json"))
 }
 
 func (c *Core) state() map[string]any {
@@ -180,6 +226,7 @@ func (c *Core) setConfig(patch map[string]any) map[string]any {
 	}
 	c.emit("config:updated", toMap(cfg))
 	c.updateTray()
+	c.writeSharedState()
 	return toMap(cfg)
 }
 
@@ -221,6 +268,7 @@ func (c *Core) doRefreshWeather() map[string]any {
 	c.mu.Unlock()
 	c.emit("weather:updated", state)
 	c.updateTray()
+	c.writeSharedState()
 	return state
 }
 

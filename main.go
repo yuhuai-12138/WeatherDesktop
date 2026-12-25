@@ -238,6 +238,7 @@ func main() {
 		core.overlay.Show()
 		setNoActivate(core.overlay.NativeWindow())
 		core.applyDesktopOnly()
+		core.writeSharedState()
 		core.doRefreshWeather()
 	}()
 
