@@ -57,9 +57,14 @@ func cleanStaleAutostart() {
 		if i := strings.LastIndexByte(base, '\\'); i >= 0 {
 			base = base[i+1:]
 		}
-		if strings.Contains(base, "weatherdesktop") ||
+		// 匹配 exe 名，或整条命令串（旧 Electron 版的启动器叫 electron.exe，
+		// 但命令串里带着旧项目路径 weather-desktop）
+		isWeather := strings.Contains(base, "weatherdesktop") ||
 			strings.Contains(base, "weather-desktop") ||
-			strings.Contains(base, "weather_desktop") {
+			strings.Contains(base, "weather_desktop") ||
+			strings.Contains(strings.ToLower(val), "weatherdesktop") ||
+			strings.Contains(strings.ToLower(val), "weather-desktop")
+		if isWeather {
 			if err := k.DeleteValue(name); err == nil {
 				log.Printf("[autostart] removed stale entry %q -> %s", name, val)
 			}
