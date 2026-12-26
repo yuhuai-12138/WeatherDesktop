@@ -14,6 +14,20 @@
 
   function applyModeSize() {
     const [w, h] = MODE_SIZE[uiMode] || MODE_SIZE.normal;
+    if (uiMode === 'simple') {
+      // simple 形态窗口高度不再写死：按天气卡实际渲染高度设置窗口大小
+      //（物理像素 = CSS 像素 × devicePixelRatio）。写死的值在卡片内容变化
+      // 或 DPI 缩放下会留出一段透明空区，叠在下方其他卡片上看起来就像
+      // 天气卡下面"多了一块"。等一帧让布局生效后再测量。
+      requestAnimationFrame(() => {
+        const hero = document.getElementById('hero');
+        const realH = hero
+          ? Math.round(hero.getBoundingClientRect().height * (window.devicePixelRatio || 1))
+          : h;
+        try { window.wd.resizePanel(w, realH); } catch (e) { /* 旧后端无此方法时保持原尺寸 */ }
+      });
+      return;
+    }
     try { window.wd.resizePanel(w, h); } catch (e) { /* 旧后端无此方法时保持原尺寸 */ }
   }
 
@@ -320,6 +334,8 @@
     $('hero').className = 'hero eff-' + eff;
     $('active-effect-text').textContent = `桌面氛围：${MODE_LABEL[eff] || eff}` +
       (config.mode === 'auto' ? ' · 自动跟随实时天气' : ' · 手动设定');
+    // 天气文案变化会改变卡片高度，simple 形态下让窗口跟着贴齐卡片
+    if (uiMode === 'simple') applyModeSize();
     if (w.error) toast(w.error);
   }
 
