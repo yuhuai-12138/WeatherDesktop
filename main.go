@@ -230,16 +230,19 @@ func main() {
 	core.startRefreshLoop()
 	core.startWatchdog()
 	core.startDesktopFocusLoop()
+	core.overlayBornAt = time.Now()
 	go func() {
 		// Windows are created hidden; show each one only after its frontend
-		// reports the first painted frame. Fixed sleeps cannot cover the boot
-		// race where WebView2 / DWM composition are still starting up — showing
-		// too early paints the native window's white background over the
-		// wallpaper. The timeout fallback keeps a broken renderer from hiding
-		// the app forever.
-		waitReady(core.overlayReadyCh, 8*time.Second)
-		core.overlay.Show()
-		setNoActivate(core.overlay.NativeWindow())
+		// reports the first painted frame. 旧版在超时后无条件 Show，停电后
+		// 冷启动 WebView2 可能远超 8 秒，结果原生白底糊住壁纸且无人修复。
+		// 现在超时不显示：保持隐藏并交给 watchdog 按退避节奏重建，宁可
+		// 晚一些有效果，也绝不让白纱蒙住整个桌面。
+		if core.overlayReadyWithin(8 * time.Second) {
+			core.overlay.Show()
+			setNoActivate(core.overlay.NativeWindow())
+		} else {
+			log.Printf("[startup] overlay first-frame not ready in 8s, leaving hidden for watchdog heal")
+		}
 		if cfg.PanelVisible {
 			waitReady(core.panelReadyCh, 8*time.Second)
 			core.panel.Show()
@@ -247,8 +250,10 @@ func main() {
 		// Keep every Show() before desktop embedding so nothing re-triggers
 		// Wallpaper Engine's full-screen pause after refreshDesktop() wakes it.
 		time.Sleep(500 * time.Millisecond)
-		core.overlay.Show()
-		setNoActivate(core.overlay.NativeWindow())
+		if core.overlayReady() {
+			core.overlay.Show()
+			setNoActivate(core.overlay.NativeWindow())
+		}
 		core.applyDesktopOnly()
 		core.doRefreshWeather()
 	}()

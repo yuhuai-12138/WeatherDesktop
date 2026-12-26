@@ -31,6 +31,14 @@ type Core struct {
 	readyMu        sync.Mutex
 	overlayReadyCh chan struct{}
 	panelReadyCh   chan struct{}
+
+	// 白屏根治：记录当前 overlay 窗口的创建时间与连续 heal 失败次数。
+	// 停电后冷启动 WebView2 可能远超 8 秒才就绪，旧逻辑超时兜底 Show
+	// 会把原生白底糊在桌面上且 watchdog 永不修复；现在首帧未就绪绝不
+	// Show，由 watchdog 检测"创建了但迟迟无首帧"并按退避间隔重建。
+	overlayBornAt  time.Time
+	overlayHeals   int
+	lastHealAt     time.Time
 }
 
 // markOverlayReady / markPanelReady 由前端在首帧绘制完成后调用，
@@ -70,6 +78,42 @@ func waitReady(ch chan struct{}, timeout time.Duration) {
 	case <-ch:
 	case <-time.After(timeout):
 		log.Printf("[startup] window first-frame signal timed out, showing anyway")
+	}
+}
+
+// overlayReady reports whether the CURRENT overlay window's frontend has
+// painted its first frame. Used by the watchdog to detect a visible window
+// whose renderer never painted (white-veil state after a hard power loss).
+func (c *Core) overlayReady() bool {
+	c.readyMu.Lock()
+	ch := c.overlayReadyCh
+	c.readyMu.Unlock()
+	if ch == nil {
+		return false
+	}
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// overlayReadyWithin waits up to timeout for the first frame. It returns
+// false on timeout WITHOUT any "show anyway" fallback — a missing weather
+// effect is always preferable to a white veil covering the desktop.
+func (c *Core) overlayReadyWithin(timeout time.Duration) bool {
+	c.readyMu.Lock()
+	ch := c.overlayReadyCh
+	c.readyMu.Unlock()
+	if ch == nil {
+		return false
+	}
+	select {
+	case <-ch:
+		return true
+	case <-time.After(timeout):
+		return false
 	}
 }
 
@@ -332,6 +376,23 @@ func (c *Core) startRefreshLoop() {
 
 const watchdogInterval = 3 * time.Second
 
+// overlayReadyGrace 是窗口创建后等待前端首帧的宽限期；超过仍无首帧即判定
+// 渲染器卡死（停电冷启动后 WebView2 起不来的典型表现），由 watchdog 重建。
+const overlayReadyGrace = 20 * time.Second
+
+// healBackoff 返回第 n 次连续无首帧重建之后的退避间隔：5s 起指数增长，
+// 封顶 5 分钟。避免 WebView2 彻底坏掉时无限高频重建。
+func healBackoff(n int) time.Duration {
+	d := 5 * time.Second
+	for i := 0; i < n && d < 5*time.Minute; i++ {
+		d *= 2
+	}
+	if d > 5*time.Minute {
+		d = 5 * time.Minute
+	}
+	return d
+}
+
 // startDesktopFocusLoop watches whether the desktop itself is the foreground
 // window and broadcasts the change, so the panel can mute the ambience sound
 // while the user works inside other applications.
@@ -368,6 +429,19 @@ func (c *Core) startWatchdog() {
 			if c.overlay == nil {
 				continue
 			}
+			// 白屏根治：首帧未就绪绝不 Show，也不把白屏窗口留在桌面上。
+			// 窗口创建超过宽限期仍无 first-frame（渲染器卡死，停电冷启动
+			// 后的典型症状）→ 按退避节奏重建，直到渲染器真正画出来为止。
+			if c.overlayReady() {
+				c.overlayHeals = 0
+			} else if time.Since(c.overlayBornAt) > overlayReadyGrace {
+				if time.Since(c.lastHealAt) >= healBackoff(c.overlayHeals) {
+					log.Printf("[watchdog] overlay has no first-frame after %v, heal #%d",
+						time.Since(c.overlayBornAt).Round(time.Second), c.overlayHeals+1)
+					c.healOverlay()
+				}
+				continue
+			}
 			if !isWindow(c.overlay.NativeWindow()) {
 				log.Printf("[watchdog] overlay window lost, recreating")
 				if c.healOverlay() {
@@ -385,6 +459,11 @@ func (c *Core) startWatchdog() {
 				continue
 			}
 			if !windowVisible(c.overlay.NativeWindow()) {
+				// 宽限期内前端可能还没画完首帧，此时 Show 同样会糊白屏；
+				// 未就绪就保持隐藏，等下一轮 tick。
+				if !c.overlayReady() {
+					continue
+				}
 				hidden++
 				log.Printf("[watchdog] overlay window hidden, showing")
 				setNoActivate(c.overlay.NativeWindow())
@@ -417,17 +496,22 @@ func (c *Core) healOverlay() bool {
 	}
 	c.app.Window.Remove(c.overlay.ID())
 	c.embeddedInDesktop = false
-	// 重建的窗口要重新等首帧就绪，换一个新信号通道
+	// 重建的窗口要重新等首帧就绪，换一个新信号通道；同步刷新创建时间与
+	// heal 计数，供 watchdog 的无首帧退避逻辑使用。
 	c.readyMu.Lock()
 	c.overlayReadyCh = make(chan struct{})
 	c.readyMu.Unlock()
+	c.overlayHeals++
+	c.lastHealAt = time.Now()
+	c.overlayBornAt = time.Now()
 	c.overlay = newOverlayWindow(c.app, c.overlayBounds())
 	go func() {
-		// 隐藏状态等待前端首帧，避免重建时的白屏闪烁
-		c.readyMu.Lock()
-		ch := c.overlayReadyCh
-		c.readyMu.Unlock()
-		waitReady(ch, 8*time.Second)
+		// 隐藏状态等待前端首帧，避免重建时的白屏闪烁。超时不再兜底 Show
+		//（那正是停电后白纱的来源），保持隐藏交给 watchdog 继续退避重建。
+		if !c.overlayReadyWithin(8 * time.Second) {
+			log.Printf("[watchdog] healed overlay still has no first-frame, leaving hidden")
+			return
+		}
 		c.overlay.Show()
 		setNoActivate(c.overlay.NativeWindow())
 		c.applyDesktopOnly()
