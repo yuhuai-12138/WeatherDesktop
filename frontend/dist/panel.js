@@ -339,7 +339,7 @@
     $('val-panel-opacity').textContent = Math.round((config.panelOpacity || 1) * 100) + '%';
     $('val-volume').textContent = Math.round((typeof config.volume === 'number' ? config.volume : 0.8) * 100) + '%';
     applyPanelOpacity(config.panelOpacity);
-    ['sound', 'allDisplays', 'desktopOnly', 'autoStart', 'halo'].forEach(k => {
+    ['sound', 'allDisplays', 'desktopOnly', 'panelOnTop', 'autoStart', 'halo'].forEach(k => {
       $(k).checked = !!config[k];
     });
     document.querySelectorAll('.corner-btn').forEach(b =>
@@ -372,10 +372,11 @@
       });
     });
 
-    ['sound', 'allDisplays', 'desktopOnly', 'autoStart', 'halo'].forEach(k => {
+    ['sound', 'allDisplays', 'desktopOnly', 'panelOnTop', 'autoStart', 'halo'].forEach(k => {
       $(k).addEventListener('change', e => {
         let msg = null;
-        if (k === 'desktopOnly') msg = e.target.checked ? '正在嵌入桌面层…' : '已恢复悬浮穿透模式';
+        if (k === 'panelOnTop') msg = e.target.checked ? '天气卡已置顶，显示在其他应用之上' : '天气卡不再置顶，只留在桌面';
+        else if (k === 'desktopOnly') msg = e.target.checked ? '正在嵌入桌面层…' : '已恢复悬浮穿透模式';
         else if (k === 'sound') msg = e.target.checked ? '环境音效已开启' : '环境音效已关闭';
         else if (k === 'halo') msg = e.target.checked ? '镜头光晕已开启' : '镜头光晕已关闭（多云效果同时关闭）';
         update({ [k]: !!e.target.checked }, msg);

@@ -38,6 +38,7 @@ type Config struct {
 	AllDisplays   bool      `json:"allDisplays"`
 	AutoStart     bool      `json:"autoStart"`
 	PanelVisible  bool      `json:"panelVisible"`
+	PanelOnTop    bool      `json:"panelOnTop"`
 	PanelPos      *PanelPos `json:"panelPos"`
 }
 
@@ -50,6 +51,7 @@ func defaultConfig() Config {
 		PanelOpacity:  1.0,
 		Volume:        0.8,
 		Halo:          true,
+		PanelOnTop:    true,
 		HaloCorner:    "left",
 		PanelVisible:  true,
 	}
@@ -125,6 +127,11 @@ func (s *ConfigStore) load() {
 	}
 	if cfg.HaloCorner != "right" {
 		cfg.HaloCorner = "left"
+	}
+	// panelOnTop（天气卡总在最前）：旧配置没写过这个键时保持默认开启，
+	// 避免 bool 零值把已有用户的置顶行为悄悄关掉。
+	if _, ok := keys["panelOnTop"]; !ok {
+		cfg.PanelOnTop = def.PanelOnTop
 	}
 	s.data = cfg
 }

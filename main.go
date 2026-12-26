@@ -201,6 +201,10 @@ func main() {
 		URL: "/panel.html",
 	})
 	core.bindPanelMove()
+	// 天气卡总在最前：默认置顶；关闭时退化为普通窗口，只留在桌面上
+	if !cfg.PanelOnTop {
+		core.panel.SetAlwaysOnTop(false)
+	}
 
 	icon, err := assets.ReadFile("frontend/dist/icon.png")
 	if err == nil {

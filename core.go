@@ -221,6 +221,11 @@ func (c *Core) setConfig(patch map[string]any) map[string]any {
 	if _, ok := patch["desktopOnly"]; ok {
 		c.applyDesktopOnly()
 	}
+	if _, ok := patch["panelOnTop"]; ok {
+		if c.panel != nil {
+			c.panel.SetAlwaysOnTop(cfg.PanelOnTop)
+		}
+	}
 	if _, ok := patch["panelVisible"]; ok {
 		show := cfg.PanelVisible
 		c.togglePanel(&show)
@@ -547,6 +552,9 @@ func (c *Core) updateTray() {
 	})
 	menu.AddCheckbox("仅桌面显示（实验）", cfg.DesktopOnly).OnClick(func(ctx *application.Context) {
 		c.setConfig(map[string]any{"desktopOnly": ctx.IsChecked()})
+	})
+	menu.AddCheckbox("天气卡总在最前", cfg.PanelOnTop).OnClick(func(ctx *application.Context) {
+		c.setConfig(map[string]any{"panelOnTop": ctx.IsChecked()})
 	})
 	menu.AddCheckbox("开机自动启动", cfg.AutoStart).OnClick(func(ctx *application.Context) {
 		c.setConfig(map[string]any{"autoStart": ctx.IsChecked()})
