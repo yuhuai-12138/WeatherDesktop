@@ -42,3 +42,13 @@ func (s *AppService) SearchCity(query string) ([]map[string]any, error) {
 func (s *AppService) SetLocation(loc map[string]any) (map[string]any, error) {
 	return s.core.doSetLocation(loc)
 }
+
+// OverlayReady / PanelReady 由前端在首帧绘制完成后调用。窗口在此之前
+// 保持隐藏，避免开机时 WebView2 未就绪导致原生窗口白屏抢占壁纸。
+func (s *AppService) OverlayReady() {
+	s.core.markOverlayReady()
+}
+
+func (s *AppService) PanelReady() {
+	s.core.markPanelReady()
+}

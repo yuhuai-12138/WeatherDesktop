@@ -24,6 +24,53 @@ type Core struct {
 	weather           map[string]any
 	lastWeatherFetch  int64
 	embeddedInDesktop bool
+
+	// 窗口就绪信号：前端首帧绘制完成后上报。在此之前保持窗口隐藏，
+	// 否则开机时 WebView2 未初始化、透明合成未生效，原生窗口先露出来
+	// 就是一层白屏糊在壁纸上。overlay 重建（watchdog heal）时换新通道。
+	readyMu        sync.Mutex
+	overlayReadyCh chan struct{}
+	panelReadyCh   chan struct{}
+}
+
+// markOverlayReady / markPanelReady 由前端在首帧绘制完成后调用，
+// 解除等待它的 Show 逻辑。重复调用安全（只关闭一次）。
+func (c *Core) markOverlayReady() {
+	c.readyMu.Lock()
+	if ch := c.overlayReadyCh; ch != nil {
+		select {
+		case <-ch:
+		default:
+			close(ch)
+		}
+	}
+	c.readyMu.Unlock()
+}
+
+func (c *Core) markPanelReady() {
+	c.readyMu.Lock()
+	if ch := c.panelReadyCh; ch != nil {
+		select {
+		case <-ch:
+		default:
+			close(ch)
+		}
+	}
+	c.readyMu.Unlock()
+}
+
+// waitReady blocks until the window's first frame is painted or the timeout
+// elapses. The timeout is a safety net for a renderer that never comes up
+// (e.g. WebView2 runtime broken) — showing late beats showing never.
+func waitReady(ch chan struct{}, timeout time.Duration) {
+	if ch == nil {
+		return
+	}
+	select {
+	case <-ch:
+	case <-time.After(timeout):
+		log.Printf("[startup] window first-frame signal timed out, showing anyway")
+	}
 }
 
 func toMap(v any) map[string]any {
@@ -365,10 +412,21 @@ func (c *Core) healOverlay() bool {
 	}
 	c.app.Window.Remove(c.overlay.ID())
 	c.embeddedInDesktop = false
+	// 重建的窗口要重新等首帧就绪，换一个新信号通道
+	c.readyMu.Lock()
+	c.overlayReadyCh = make(chan struct{})
+	c.readyMu.Unlock()
 	c.overlay = newOverlayWindow(c.app, c.overlayBounds())
-	c.overlay.Show()
-	setNoActivate(c.overlay.NativeWindow())
-	c.applyDesktopOnly()
+	go func() {
+		// 隐藏状态等待前端首帧，避免重建时的白屏闪烁
+		c.readyMu.Lock()
+		ch := c.overlayReadyCh
+		c.readyMu.Unlock()
+		waitReady(ch, 8*time.Second)
+		c.overlay.Show()
+		setNoActivate(c.overlay.NativeWindow())
+		c.applyDesktopOnly()
+	}()
 	// The new frontend reads GetState() on load; re-emit shortly after so the
 	// effect is restored even if the initial event was missed.
 	go func() {

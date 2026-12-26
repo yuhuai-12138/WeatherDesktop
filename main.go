@@ -92,6 +92,10 @@ func newOverlayWindow(app *application.App, bounds application.Rect) application
 		Height:            bounds.Height,
 		Frameless:         true,
 		BackgroundType:    application.BackgroundTypeTransparent,
+		// 关键：隐藏创建。透明合成要等 WebView2 初始化后才生效，开机时若
+		// 立即显示，原生窗口就是一层白屏糊住壁纸。前端首帧画完后上报
+		// OverlayReady，才在这里等待信号后 Show。
+		Hidden:            true,
 		IgnoreMouseEvents: true,
 		AlwaysOnTop:       true,
 		DisableResize:     true,
@@ -122,7 +126,9 @@ func main() {
 	// 再由下面的 Autostart.Enable() 用当前 exe 路径重写
 	cleanStaleAutostart()
 
-	core := &Core{cfg: store}
+	core := &Core{cfg: store,
+		overlayReadyCh: make(chan struct{}),
+		panelReadyCh:   make(chan struct{})}
 	showPanel := true
 
 	// A watchdog replacement must not be swallowed by the single-instance
@@ -185,6 +191,7 @@ func main() {
 		Height:         panelH,
 		Frameless:      true,
 		BackgroundType: application.BackgroundTypeTransparent,
+		Hidden:         true,
 		AlwaysOnTop:    true,
 		DisableResize:  true,
 		Windows: application.WindowsWindow{
@@ -220,21 +227,22 @@ func main() {
 	core.startWatchdog()
 	core.startDesktopFocusLoop()
 	go func() {
-		// Windows are created when app.Run() starts; apply visibility and
-		// desktop embedding only after their native handles exist.
-		time.Sleep(400 * time.Millisecond)
+		// Windows are created hidden; show each one only after its frontend
+		// reports the first painted frame. Fixed sleeps cannot cover the boot
+		// race where WebView2 / DWM composition are still starting up — showing
+		// too early paints the native window's white background over the
+		// wallpaper. The timeout fallback keeps a broken renderer from hiding
+		// the app forever.
+		waitReady(core.overlayReadyCh, 8*time.Second)
 		core.overlay.Show()
 		setNoActivate(core.overlay.NativeWindow())
 		if cfg.PanelVisible {
+			waitReady(core.panelReadyCh, 8*time.Second)
 			core.panel.Show()
-		} else {
-			core.panel.Hide()
 		}
-		// A WebView2 impl may not be ready at 400ms; a second Show() avoids the
-		// startup race where the overlay exists but stays hidden. Keep every
-		// Show() before desktop embedding so nothing re-triggers Wallpaper
-		// Engine's full-screen pause after refreshDesktop() wakes it.
-		time.Sleep(900 * time.Millisecond)
+		// Keep every Show() before desktop embedding so nothing re-triggers
+		// Wallpaper Engine's full-screen pause after refreshDesktop() wakes it.
+		time.Sleep(500 * time.Millisecond)
 		core.overlay.Show()
 		setNoActivate(core.overlay.NativeWindow())
 		core.applyDesktopOnly()
