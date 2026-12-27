@@ -264,11 +264,13 @@ input[type=range]::-webkit-slider-thumb {
   display: flex; justify-content: space-between; align-items: center;
   font-size: 10.5px; color: var(--muted);
 }
+.footer-actions { display: flex; align-items: center; gap: 10px; }
 .text-btn {
   border: 0; background: transparent; color: #93a9c4; font-size: 10.5px;
   cursor: pointer; font-family: inherit; padding: 2px 4px;
 }
 .text-btn:hover { color: #ff9a9a; }
+.text-btn-restart:hover { color: #8fd3ff; }
 
 .toast {
   position: fixed; left: 50%; bottom: 16px; transform: translate(-50%, 14px);

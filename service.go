@@ -21,6 +21,12 @@ func (s *AppService) Quit() {
 	s.core.app.Quit()
 }
 
+// Restart 一键重启：复用 watchdog 的替换进程机制，跳过单实例握手，
+// 常用于天气层首帧未就绪时手动重新拉起，无需重新登录或手动开程序。
+func (s *AppService) Restart() {
+	s.core.restartApp()
+}
+
 // ResizePanel lets the frontend switch the panel between full, collapsed,
 // simple (weather card only) and mini-icon layouts without losing position.
 func (s *AppService) ResizePanel(width, height int) {

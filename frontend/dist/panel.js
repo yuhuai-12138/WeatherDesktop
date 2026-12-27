@@ -404,6 +404,10 @@
     });
 
     $('btn-hide').addEventListener('click', () => window.wd.hidePanel());
+    $('btn-restart').addEventListener('click', () => {
+      toast('正在重启天气桌面…');
+      window.wd.restart();
+    });
     $('btn-quit').addEventListener('click', () => window.wd.quit());
 
     // 设置按钮：展开 ⇄ 收起设置区块（收起后 5 秒无操作会自动简化）

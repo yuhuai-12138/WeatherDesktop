@@ -9,6 +9,7 @@ window.wd = {
   setConfig: (patch) => invoke("SetConfig", patch),
   hidePanel: () => invoke("HidePanel"),
   quit: () => invoke("Quit"),
+  restart: () => invoke("Restart"),
   refreshWeather: () => invoke("RefreshWeather"),
   searchCity: (q) => invoke("SearchCity", q),
   setLocation: (loc) => invoke("SetLocation", loc),
