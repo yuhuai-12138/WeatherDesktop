@@ -129,6 +129,8 @@ func main() {
 	core := &Core{cfg: store,
 		overlayReadyCh: make(chan struct{}),
 		panelReadyCh:   make(chan struct{})}
+	// 冷启动断网时先展示上一次成功同步的天气，避免卡片与特效全空
+	core.weather, core.lastWeatherFetch = loadWeatherCache(store)
 	showPanel := true
 
 	// A watchdog replacement must not be swallowed by the single-instance
@@ -230,6 +232,7 @@ func main() {
 	core.startRefreshLoop()
 	core.startWatchdog()
 	core.startDesktopFocusLoop()
+	core.startWallpaperGuardLoop()
 	core.overlayBornAt = time.Now()
 	go func() {
 		// Windows are created hidden; show each one only after its frontend
@@ -238,6 +241,9 @@ func main() {
 		// 现在超时不显示：保持隐藏并交给 watchdog 按退避节奏重建，宁可
 		// 晚一些有效果，也绝不让白纱蒙住整个桌面。
 		if core.overlayReadyWithin(8 * time.Second) {
+			// 开机时 Wallpaper Engine 同时在自启，先留出时间让它把本地壁纸
+			// 渲染出来，再显示覆盖层并嵌入桌面，避免触发暂停策略。
+			time.Sleep(2500 * time.Millisecond)
 			core.overlay.Show()
 			setNoActivate(core.overlay.NativeWindow())
 		} else {
@@ -249,12 +255,21 @@ func main() {
 		}
 		// Keep every Show() before desktop embedding so nothing re-triggers
 		// Wallpaper Engine's full-screen pause after refreshDesktop() wakes it.
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(1000 * time.Millisecond)
 		if core.overlayReady() {
 			core.overlay.Show()
 			setNoActivate(core.overlay.NativeWindow())
 		}
 		core.applyDesktopOnly()
+		// 缓存天气立即推送给前端，网络恢复后由 doRefreshWeather 覆盖
+		if core.weather != nil {
+			cached := make(map[string]any, len(core.weather)+1)
+			for k, v := range core.weather {
+				cached[k] = v
+			}
+			cached["lastWeatherFetch"] = core.lastWeatherFetch
+			core.emit("weather:updated", cached)
+		}
 		core.doRefreshWeather()
 	}()
 

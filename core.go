@@ -315,6 +315,7 @@ func (c *Core) doRefreshWeather() map[string]any {
 	// 把本机同步时间戳一并发给前端，手动刷新与自动刷新都会更新它
 	state["lastWeatherFetch"] = c.lastWeatherFetch
 	c.mu.Unlock()
+	saveWeatherCache(c.cfg, state, c.lastWeatherFetch)
 	c.emit("weather:updated", state)
 	c.updateTray()
 	return state
@@ -391,6 +392,34 @@ func healBackoff(n int) time.Duration {
 		d = 5 * time.Minute
 	}
 	return d
+}
+
+// startWallpaperGuardLoop 兜底 Wallpaper Engine 的开机暂停问题。
+// Wallpaper Engine 的 playbackmaximized / playbackfullscreen 策略为 pause：
+// 开机自启时多个程序同时拉起，全屏透明覆盖层或自启窗口一旦触发它，壁纸就
+// 会停在未渲染/暂停画面，直到用户手动点桌面。它在启动后前 2 分钟每 5 秒
+// 请求一次 -control play，之后每 30 秒在桌面为前台时检查一次。
+func (c *Core) startWallpaperGuardLoop() {
+	go func() {
+		start := time.Now()
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		ticks := 0
+		for range ticker.C {
+			ticks++
+			early := time.Since(start) < 2*time.Minute
+			if !early && ticks%6 != 0 {
+				continue
+			}
+			if wallpaperEngineExe() == "" {
+				continue
+			}
+			if !early && !isDesktopForeground() {
+				continue
+			}
+			wakeWallpaperEngine()
+		}
+	}()
 }
 
 // startDesktopFocusLoop watches whether the desktop itself is the foreground
