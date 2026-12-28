@@ -274,6 +274,10 @@ func (c *Core) setConfig(patch map[string]any) map[string]any {
 		show := cfg.PanelVisible
 		c.togglePanel(&show)
 	}
+	if _, ok := patch["mode"]; ok {
+		// 手动选择天气时同步给时间桌面，切回「自动」时解除联动
+		writeManualEffect(cfg.Mode)
+	}
 	c.emit("config:updated", toMap(cfg))
 	c.updateTray()
 	return toMap(cfg)

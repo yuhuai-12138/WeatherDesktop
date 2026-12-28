@@ -122,6 +122,8 @@ func main() {
 
 	store := newConfigStore()
 	cfg := store.get()
+	// 若上次退出时处于手动天气模式，重启后继续向时间桌面同步该配色
+	syncManualEffect(store)
 	// 旧版本 exe 残留的自启条目会在登录时把老程序拉起来，先清掉，
 	// 再由下面的 Autostart.Enable() 用当前 exe 路径重写
 	cleanStaleAutostart()
