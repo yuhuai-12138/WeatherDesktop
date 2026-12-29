@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net"
 	"net/http"
@@ -17,6 +18,20 @@ import (
 )
 
 var httpClient = &http.Client{Timeout: 12 * time.Second}
+
+// directClient 完全不走系统代理的直连客户端。用户环境变量里设置了本地
+// 代理（如 Clash）时，Go 默认会强制继承 HTTP_PROXY/HTTPS_PROXY；实测该
+// 代理对 open-meteo 的 TLS 握手几乎必然超时，而直连稳定秒回。fetchJSONWith
+// 遇到传输层失败时用这个客户端直连重试一次，两种网络环境都能工作。
+var directClient = &http.Client{
+	Timeout: 12 * time.Second,
+	Transport: &http.Transport{
+		Proxy:                 nil,
+		TLSHandshakeTimeout:   10 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	},
+}
 
 // ipClient 强制走 IPv4 查询 IP 归属地：国内移动 / 联通的 IPv6 出口常被统一
 // 归到北京骨干网，而同一网络的 IPv4 出口能定位到真实城市（实测可相差上千公里）。
@@ -34,6 +49,21 @@ func fetchJSON(target string, out any) error {
 }
 
 func fetchJSONWith(client *http.Client, target string, out any) error {
+	err := fetchJSONOnce(client, target, out)
+	// 传输层失败且当前走的是默认（可能带代理的）客户端时，直连重试一次：
+	// 本地代理软件未运行 / 节点对目标域名 TLS 握手异常时，直连往往能成功。
+	if err != nil && client != directClient && client != ipClient {
+		if retryErr := fetchJSONOnce(directClient, target, out); retryErr == nil {
+			log.Printf("[weather] proxy request failed (%v), direct retry succeeded", err)
+			return nil
+		} else {
+			return err // 返回原始错误，避免掩盖第一次的失败原因
+		}
+	}
+	return err
+}
+
+func fetchJSONOnce(client *http.Client, target string, out any) error {
 	req, err := http.NewRequest(http.MethodGet, target, nil)
 	if err != nil {
 		return err
