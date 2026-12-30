@@ -4,10 +4,12 @@ import (
 	"embed"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -107,17 +109,38 @@ func newOverlayWindow(app *application.App, bounds application.Rect) application
 	})
 }
 
+func waitForParentExit(pid int, timeout time.Duration) {
+	if pid <= 0 {
+		return
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil || h == 0 {
+		return
+	}
+	defer windows.CloseHandle(h)
+	_, _ = windows.WaitForSingleObject(h, uint32(timeout.Milliseconds()))
+}
+
 func main() {
-	// A watchdog restart waits for the previous instance to release the
-	// single-instance lock before it starts up normally.
+	// A watchdog restart waits for the previous instance to fully exit —
+	// including releasing the WebView2 user-data folder — before starting up.
+	// The old fixed 1s delay raced the predecessor's teardown and the
+	// replacement occasionally failed to create its WebView2 environment,
+	// which showed up as "one-click restart sometimes never starts".
 	restarting := false
+	parentPID := 0
 	for _, a := range os.Args[1:] {
 		if a == "--watchdog-restart" {
 			restarting = true
+		} else if p, ok := strings.CutPrefix(a, "--parent="); ok {
+			if v, err := strconv.Atoi(p); err == nil {
+				parentPID = v
+			}
 		}
 	}
 	if restarting {
-		time.Sleep(1 * time.Second)
+		waitForParentExit(parentPID, 10*time.Second)
+		time.Sleep(300 * time.Millisecond)
 	}
 
 	store := newConfigStore()
@@ -236,34 +259,9 @@ func main() {
 	core.startDesktopFocusLoop()
 	core.startWallpaperGuardLoop()
 	core.overlayBornAt = time.Now()
+	// 天气刷新不等窗口就绪：立即并行拉取。就绪的前端直接收事件，
+	// 未就绪的前端初始化时会通过 GetState 拿到已落库的最新结果
 	go func() {
-		// Windows are created hidden; show each one only after its frontend
-		// reports the first painted frame. 旧版在超时后无条件 Show，停电后
-		// 冷启动 WebView2 可能远超 8 秒，结果原生白底糊住壁纸且无人修复。
-		// 现在超时不显示：保持隐藏并交给 watchdog 按退避节奏重建，宁可
-		// 晚一些有效果，也绝不让白纱蒙住整个桌面。
-		if core.overlayReadyWithin(8 * time.Second) {
-			// 开机时 Wallpaper Engine 同时在自启，先留出时间让它把本地壁纸
-			// 渲染出来，再显示覆盖层并嵌入桌面，避免触发暂停策略。
-			time.Sleep(2500 * time.Millisecond)
-			core.overlay.Show()
-			setNoActivate(core.overlay.NativeWindow())
-		} else {
-			log.Printf("[startup] overlay first-frame not ready in 8s, leaving hidden for watchdog heal")
-		}
-		if cfg.PanelVisible {
-			waitReady(core.panelReadyCh, 8*time.Second)
-			core.panel.Show()
-		}
-		// Keep every Show() before desktop embedding so nothing re-triggers
-		// Wallpaper Engine's full-screen pause after refreshDesktop() wakes it.
-		time.Sleep(1000 * time.Millisecond)
-		if core.overlayReady() {
-			core.overlay.Show()
-			setNoActivate(core.overlay.NativeWindow())
-		}
-		core.applyDesktopOnly()
-		// 缓存天气立即推送给前端，网络恢复后由 doRefreshWeather 覆盖
 		if core.weather != nil {
 			cached := make(map[string]any, len(core.weather)+1)
 			for k, v := range core.weather {
@@ -273,6 +271,34 @@ func main() {
 			core.emit("weather:updated", cached)
 		}
 		core.doRefreshWeather()
+	}()
+	go func() {
+		// Windows are created hidden; show each one only after its frontend
+		// reports the first painted frame. 旧版在超时后无条件 Show，停电后
+		// 冷启动 WebView2 可能远超 8 秒，结果原生白底糊住壁纸且无人修复。
+		// 现在超时不显示：保持隐藏并交给 watchdog 按退避节奏重建，宁可
+		// 晚一些有效果，也绝不让白纱蒙住整个桌面。
+		overlayShown := false
+		if core.overlayReadyWithin(8 * time.Second) {
+			// 开机时 Wallpaper Engine 同时自启，等它的壁纸窗口出现并渲染
+			// 后再显示覆盖层并嵌入桌面，避免触发暂停策略；手动启动时它
+			// 早已在运行，几乎不用等（旧版固定睡 2.5s 是启动慢的主因）。
+			core.waitForWallpaperEngine(3 * time.Second)
+			core.overlay.Show()
+			setNoActivate(core.overlay.NativeWindow())
+			overlayShown = true
+		} else {
+			log.Printf("[startup] overlay first-frame not ready in 8s, leaving hidden for watchdog heal")
+		}
+		if cfg.PanelVisible {
+			waitReady(core.panelReadyCh, 8*time.Second)
+			core.panel.Show()
+		}
+		// 嵌入桌面层放在所有 Show() 之后，避免重新触发 Wallpaper Engine
+		// 的全屏暂停策略；未就绪时交给 watchdog 重建后补做。
+		if overlayShown {
+			core.applyDesktopOnly()
+		}
 	}()
 
 	if err := app.Run(); err != nil {

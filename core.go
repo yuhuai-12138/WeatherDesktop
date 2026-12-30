@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -115,6 +116,20 @@ func (c *Core) overlayReadyWithin(timeout time.Duration) bool {
 	case <-time.After(timeout):
 		return false
 	}
+}
+
+// waitForWallpaperEngine waits for Wallpaper Engine's window to exist so its
+// wallpaper is being rendered before the overlay is shown and embedded. On a
+// fresh boot both apps start concurrently, so this polls until its window
+// appears (bounded by max). When launched manually mid-session Wallpaper
+// Engine is already running and this returns almost immediately — the old
+// unconditional 2.5s sleep was the main cause of slow startups.
+func (c *Core) waitForWallpaperEngine(max time.Duration) {
+	deadline := time.Now().Add(max)
+	for wallpaperEngineExe() == "" && time.Now().Before(deadline) {
+		time.Sleep(250 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
 }
 
 func toMap(v any) map[string]any {
@@ -590,7 +605,7 @@ func (c *Core) restartApp() {
 		log.Printf("[watchdog] resolve executable failed: %v", err)
 		return
 	}
-	cmd := exec.Command(exe, "--watchdog-restart")
+	cmd := exec.Command(exe, "--watchdog-restart", "--parent="+fmt.Sprint(os.Getpid()))
 	if err := cmd.Start(); err != nil {
 		log.Printf("[watchdog] spawn replacement failed: %v", err)
 		return
