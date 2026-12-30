@@ -134,6 +134,27 @@ func containsInt(list []int, v int) bool {
 	return false
 }
 
+// isHaze 根据颗粒物浓度与能见度判断「雾霾 / 霾」。
+// Open-Meteo 主预报的 WMO 码只区分阴/雾，不报国内气象意义上的霾；
+// 空气质量接口的 PM2.5/PM10 才能反映红谷滩这类重度污染天气。
+func isHaze(current map[string]any) (bool, float64) {
+	pm25 := num(current["pm2_5"])
+	pm10 := num(current["pm10"])
+	aqi := num(current["us_aqi"])
+	humidity := num(current["relative_humidity_2m"])
+	visibility := num(current["visibility"])
+	// 中国环境空气质量标准：PM2.5 ≥ 75 轻度污染、≥ 115 中度、≥ 150 重度
+	switch {
+	case pm25 >= 115 || aqi >= 150 || pm10 >= 150:
+		return true, math.Min(0.95, 0.62+pm25/500)
+	case pm25 >= 75 && humidity >= 60:
+		return true, math.Min(0.85, 0.58+pm25/600)
+	case visibility > 0 && visibility < 3000 && humidity >= 75:
+		return true, 0.75
+	}
+	return false, 0
+}
+
 func mapWeatherToEffect(current map[string]any) map[string]any {
 	code := int(num(current["weather_code"]))
 	precip := num(current["precipitation"])
@@ -189,14 +210,28 @@ func mapWeatherToEffect(current map[string]any) map[string]any {
 		effect, intensity = "fog", 0.65
 	}
 
+	// 非降水天气下，颗粒物超标即识别为雾霾（优先于阴/多云，不影响雨雪）
+	haze, hazeIntensity := false, 0.0
+	if effect == "clear" || effect == "cloudy" || effect == "fog" {
+		haze, hazeIntensity = isHaze(current)
+		if haze {
+			effect, intensity = "fog", math.Max(intensity, hazeIntensity)
+		}
+	}
+
 	text, ok := wmoText[code]
 	if !ok {
 		text = "未知天气"
 	}
+	label := effectLabel[effect]
+	if haze {
+		text = "雾霾"
+		label = "雾霾"
+	}
 	return map[string]any{
 		"effect":      effect,
 		"intensity":   intensity,
-		"effectLabel": effectLabel[effect],
+		"effectLabel": label,
 		"weatherText": text,
 		"code":        code,
 	}
@@ -687,7 +722,7 @@ func rainLabel(i int, codes []any, amount float64) string {
 func refreshWeather(loc Location, previous map[string]any) (map[string]any, error) {
 	u := fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%v&longitude=%v"+
 		"&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,snowfall,"+
-		"weather_code,wind_speed_10m,wind_direction_10m,is_day,cloud_cover"+
+		"weather_code,wind_speed_10m,wind_direction_10m,is_day,cloud_cover,visibility"+
 		"&hourly=precipitation_probability,precipitation,weather_code&forecast_days=2&timezone=auto", loc.Lat, loc.Lon)
 	var data map[string]any
 	if err := fetchJSON(u, &data); err != nil {
@@ -703,6 +738,18 @@ func refreshWeather(loc Location, previous map[string]any) (map[string]any, erro
 	current, _ := data["current"].(map[string]any)
 	if current == nil {
 		current = map[string]any{}
+	}
+	// 主预报接口不提供 PM2.5/PM10，从同源空气质量接口补齐以识别雾霾；
+	// 该接口失败时不影响主天气刷新，只是退回原来的 WMO 判定。
+	aqiURL := fmt.Sprintf("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%v&longitude=%v"+
+		"&current=pm2_5,pm10,us_aqi&timezone=auto", loc.Lat, loc.Lon)
+	var aqiData map[string]any
+	if err := fetchJSON(aqiURL, &aqiData); err == nil {
+		if aq, ok := aqiData["current"].(map[string]any); ok {
+			current["pm2_5"] = aq["pm2_5"]
+			current["pm10"] = aq["pm10"]
+			current["us_aqi"] = aq["us_aqi"]
+		}
 	}
 	mapped := mapWeatherToEffect(current)
 	hourly, _ := data["hourly"].(map[string]any)
@@ -724,6 +771,10 @@ func refreshWeather(loc Location, previous map[string]any) (map[string]any, erro
 	mapped["windSpeed"] = current["wind_speed_10m"]
 	mapped["windDirection"] = current["wind_direction_10m"]
 	mapped["cloudCover"] = current["cloud_cover"]
+	mapped["visibility"] = current["visibility"]
+	mapped["pm25"] = current["pm2_5"]
+	mapped["pm10"] = current["pm10"]
+	mapped["usAqi"] = current["us_aqi"]
 	mapped["isDay"] = num(current["is_day"]) != 0
 	mapped["precipProb"] = precipProb
 	mapped["rainETA"] = rainETA(data, timeStr)
