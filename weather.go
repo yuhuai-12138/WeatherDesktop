@@ -134,23 +134,26 @@ func containsInt(list []int, v int) bool {
 	return false
 }
 
-// isHaze 根据颗粒物浓度与能见度判断「雾霾 / 霾」。
-// Open-Meteo 主预报的 WMO 码只区分阴/雾，不报国内气象意义上的霾；
-// 空气质量接口的 PM2.5/PM10 才能反映红谷滩这类重度污染天气。
+// isHaze 判断「霾」，与手机天气 App 的显示习惯保持一致：
+// 只有能见度真正变差时才显示霾——PM2.5 再高，只要天空通透
+// （能见度 ≥ 3km）就按阴天 / 多云正常显示，否则重度污染的晴天
+// 也会被误报成雾霾；湿度高时的低能见度是雾，交给 WMO 雾码处理。
 func isHaze(current map[string]any) (bool, float64) {
-	pm25 := num(current["pm2_5"])
-	pm10 := num(current["pm10"])
-	aqi := num(current["us_aqi"])
-	humidity := num(current["relative_humidity_2m"])
 	visibility := num(current["visibility"])
-	// 中国环境空气质量标准：PM2.5 ≥ 75 轻度污染、≥ 115 中度、≥ 150 重度
+	humidity := num(current["relative_humidity_2m"])
+	aqi := num(current["us_aqi"])
+	if visibility <= 0 {
+		return false, 0
+	}
 	switch {
-	case pm25 >= 115 || aqi >= 150 || pm10 >= 150:
-		return true, math.Min(0.95, 0.62+pm25/500)
-	case pm25 >= 75 && humidity >= 60:
-		return true, math.Min(0.85, 0.58+pm25/600)
-	case visibility > 0 && visibility < 3000 && humidity >= 75:
-		return true, 0.75
+	case visibility < 1000 && humidity >= 85:
+		// 高湿 + 极低能见度是雾，不是霾
+		return false, 0
+	case visibility < 3000 && humidity < 85:
+		return true, math.Min(0.9, 0.65+(3000-visibility)/4000)
+	case aqi >= 200 && visibility < 5000 && humidity < 85:
+		// 重度污染且能见度明显受影响时也按霾显示
+		return true, 0.8
 	}
 	return false, 0
 }
