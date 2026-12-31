@@ -57,7 +57,8 @@ func fetchJSONWith(client *http.Client, target string, out any) error {
 			log.Printf("[weather] proxy request failed (%v), direct retry succeeded", err)
 			return nil
 		} else {
-			return err // 返回原始错误，避免掩盖第一次的失败原因
+			// 两条路都失败：返回合并诊断，用户能同时看到代理与直连的失败原因
+			return fmt.Errorf("%w；直连重试也失败: %w", err, retryErr)
 		}
 	}
 	return err
