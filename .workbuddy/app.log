@@ -3,3 +3,17 @@
 2026/12/31 13:54:24 [desktop-focus] foreground="Chrome_WidgetWin_1" image="d:\\workbuddy\\versions\\5.14.2\\workbuddy-app.exe" -> onDesktop=false
 2026/12/31 13:54:27 [desktop-focus] foreground="WailsWebviewWindow" image="d:\\weatherdesktop\\bin\\weather-desktop-wails.exe" -> onDesktop=true
 2026/12/31 13:54:28 [desktop-focus] foreground="Chrome_WidgetWin_1" image="d:\\workbuddy\\versions\\5.14.2\\workbuddy-app.exe" -> onDesktop=false
+2026/12/31 14:01:34 [desktop-focus] foreground="WailsWebviewWindow" image="d:\\weatherdesktop\\bin\\weather-desktop-wails.exe" -> onDesktop=true
+2026/12/31 14:01:38 [desktop-focus] foreground="WailsWebviewWindow" image="d:\\timedesktop\\bin\\time-desk.exe" -> onDesktop=false
+2026/12/31 14:01:39 [desktop-focus] foreground="WailsWebviewWindow" image="d:\\weatherdesktop\\bin\\weather-desktop-wails.exe" -> onDesktop=true
+2026/12/31 14:01:47 [desktop-focus] foreground="WailsWebviewWindow" image="d:\\timedesktop\\bin\\time-desk.exe" -> onDesktop=false
+2026/12/31 14:01:52 [desktop-focus] foreground="Progman" image="c:\\windows\\explorer.exe" -> onDesktop=true
+2026/12/31 14:01:56 [desktop-focus] foreground="Chrome_WidgetWin_1" image="d:\\workbuddy\\versions\\5.14.2\\workbuddy-app.exe" -> onDesktop=false
+2026/12/31 14:02:34 [desktop-focus] foreground="WailsWebviewWindow" image="d:\\weatherdesktop\\bin\\weather-desktop-wails.exe" -> onDesktop=true
+2026/12/31 14:02:49 [desktop-focus] foreground="Chrome_WidgetWin_1" image="d:\\workbuddy\\versions\\5.14.2\\workbuddy-app.exe" -> onDesktop=false
+2026/12/31 14:05:45 [desktop-focus] foreground="WailsWebviewWindow" image="d:\\weatherdesktop\\bin\\weather-desktop-wails.exe" -> onDesktop=true
+2026/12/31 14:07:40 [desktop-focus] foreground="Chrome_WidgetWin_1" image="d:\\workbuddy\\versions\\5.14.2\\workbuddy-app.exe" -> onDesktop=false
+2026/12/31 14:11:09 [desktop-focus] foreground="WailsWebviewWindow" image="d:\\weatherdesktop\\bin\\weather-desktop-wails.exe" -> onDesktop=true
+2026/12/31 14:11:49 [desktop-focus] foreground="Chrome_WidgetWin_1" image="d:\\workbuddy\\versions\\5.14.2\\workbuddy-app.exe" -> onDesktop=false
+2026/12/31 14:11:59 [desktop-focus] foreground="WailsWebviewWindow" image="d:\\weatherdesktop\\bin\\weather-desktop-wails.exe" -> onDesktop=true
+2026/12/31 14:12:06 [desktop-focus] foreground="Chrome_WidgetWin_1" image="d:\\workbuddy\\versions\\5.14.2\\workbuddy-app.exe" -> onDesktop=false
